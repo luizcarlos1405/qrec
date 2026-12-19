@@ -7,6 +7,13 @@
 - Qrec is now under the GNU General Public License, version 3 or later
   (GPL-3.0-or-later), instead of the MIT license. Releases up to 0.2.1
   stay under the MIT license.
+- The AppImage no longer bundles GStreamer's Vulkan plugin, which Qrec
+  doesn't use. While GStreamer listed its plugins, that plugin started
+  Vulkan, and on a computer with an NVIDIA GPU Vulkan could load NVIDIA's
+  driver.
+- The Nix package now also ignores a session's `GST_PLUGIN_PATH`, as it
+  did `GST_PLUGIN_PATH_1_0` and as the AppImage does: GStreamer scans the
+  package's own plugins only.
 
 ### Fixed
 

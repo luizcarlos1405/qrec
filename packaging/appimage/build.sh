@@ -52,7 +52,8 @@ JETBRAINS_URL=https://github.com/JetBrains/JetBrainsMono/releases/download/v2.30
 JETBRAINS_TTF_SHA256=662a196d58f1183bf2d77428b6d5283fe3f45161ab021bea4036bc98e5cac016
 
 # What the builder installs. qsv, msdk and hip are separate Arch packages and
-# stay out; nvcodec is in gst-plugins-bad-libs and is deleted before bundling.
+# stay out, and Arch has no gstreamer-vaapi; nvcodec and vulkan are in
+# gst-plugins-bad-libs and are deleted before bundling (DROP_GST_PLUGINS).
 PACKAGES="
 	base-devel binutils curl patchelf pkgconf rust unzip
 	dbus xorg-server-xvfb xorg-xauth
@@ -72,11 +73,15 @@ PACKAGES="
 # radeonsi drops the newer-kernel check), and glycin-ng, whose image loaders
 # need no bwrap (no user namespaces).
 DEBLOATED="mesa-mini vulkan-intel-mini vulkan-radeon-mini vulkan-virtio-mini glycin-mini"
-# GStreamer plugins Qrec must not load. nvcodec, qsv, msdk and hip probe
-# every GPU during the registry scan, which can wedge on hybrid NVIDIA
-# machines (flake.nix). gst-python, which Arch's GES pulls in, would start a
+# GStreamer plugins Qrec must not load. The first six are
+# gst_plugins::DENIED, which flake.nix's filter leaves out too (a test in
+# crates/qrec-shell/src/gst_plugins.rs checks both lists): hip, msdk,
+# nvcodec, qsv, vaapi (gstreamer-vaapi) and vulkan start GPU drivers or open
+# render nodes during the registry scan, which can wedge on hybrid NVIDIA
+# machines. Arch installs only nvcodec and vulkan here; the others are
+# listed for safety. gst-python, which Arch's GES pulls in, would start a
 # Python without its standard library in every scan.
-DROP_GST_PLUGINS="libgstnvcodec.so libgstqsv.so libgstmsdk.so libgsthip.so libgstpython.so"
+DROP_GST_PLUGINS="libgsthip.so libgstmsdk.so libgstnvcodec.so libgstqsv.so libgstvaapi.so libgstvulkan.so libgstpython.so"
 
 JOBS=${JOBS:-3}
 PREFIX_URL=https://raw.githubusercontent.com/pkgforge-dev/Anylinux-AppImages/$ANYLINUX_COMMIT/useful-tools

@@ -49,6 +49,10 @@ use crate::paths;
 
 /// The plugins a Qrec process never lets GStreamer scan, by file name:
 /// each starts GPU drivers, or opens render nodes, in its `plugin_init`.
+/// The packages leave the same names out when they are built, so their
+/// folders need no copy: flake.nix's `gstPluginsBadFiltered` and the
+/// AppImage's `DROP_GST_PLUGINS` (packaging/appimage/build.sh, which also
+/// drops gst-python); a test keeps the three lists in step.
 pub const DENIED: [&str; 6] = [
     "libgsthip.so",
     "libgstmsdk.so",
@@ -989,6 +993,9 @@ mod tests {
                 "/usr/lib64/gstreamer-1.0",
                 &["libgstcoreelements.so", "libgstva.so"],
             ),
+            // The wrapper sets the system path to the package's folders and
+            // unsets GST_PLUGIN_PATH_1_0 and GST_PLUGIN_PATH (flake.nix), so
+            // no user plugin path reaches the package.
             Machine::new(
                 "the Nix package: its wrapper's folders hold no prober",
                 &[
@@ -1737,6 +1744,60 @@ mod tests {
         match mirrors.as_slice() {
             [mirror] => (*mirror).clone(),
             other => panic!("{other:?}"),
+        }
+    }
+
+    /// The packages leave out the denied plugins when they are built, so
+    /// the copy has nothing to do in them: flake.nix's
+    /// `gstPluginsBadFiltered` skips exactly [`DENIED`] (its one
+    /// `libgst… ) ;;` case line), and the AppImage's `DROP_GST_PLUGINS`
+    /// (packaging/appimage/build.sh) holds each of them, gst-python too. A
+    /// file that isn't there (a source tree without the packaging) is
+    /// skipped.
+    #[test]
+    fn the_packages_leave_out_the_denied_plugins() {
+        let repo = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+        let read = |file: &str| {
+            let path = repo.join(file);
+            let text = fs::read_to_string(&path).ok();
+            if text.is_none() {
+                eprintln!("{} isn't there: not checked", path.display());
+            }
+            text
+        };
+        if let Some(flake) = read("flake.nix") {
+            let lines: Vec<&str> = flake
+                .lines()
+                .map(str::trim)
+                .filter(|line| line.starts_with("libgst") && line.ends_with(") ;;"))
+                .collect();
+            let [line] = lines.as_slice() else {
+                panic!("flake.nix has one case line of plugins to skip: {lines:?}");
+            };
+            let skipped: Vec<&str> = line
+                .trim_end_matches(") ;;")
+                .split('|')
+                .map(str::trim)
+                .collect();
+            assert_eq!(skipped, DENIED, "flake.nix's gstPluginsBadFiltered");
+        }
+        if let Some(build) = read("packaging/appimage/build.sh") {
+            let lines: Vec<&str> = build
+                .lines()
+                .filter_map(|line| line.strip_prefix("DROP_GST_PLUGINS="))
+                .collect();
+            let [list] = lines.as_slice() else {
+                panic!("build.sh sets DROP_GST_PLUGINS on one line: {lines:?}");
+            };
+            let dropped: Vec<&str> = list.trim_matches('"').split_whitespace().collect();
+            let bundled: Vec<&str> = DENIED
+                .into_iter()
+                .filter(|name| !dropped.contains(name))
+                .collect();
+            assert!(
+                bundled.is_empty(),
+                "the AppImage would bundle {bundled:?}: DROP_GST_PLUGINS is {dropped:?}"
+            );
         }
     }
 }

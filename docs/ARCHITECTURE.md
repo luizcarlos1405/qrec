@@ -2180,8 +2180,9 @@ its size, mtime, inode or change time changed (`ConfigFile`), and
   or AMD's, NVIDIA there or not, so neither NVIDIA's EGL nor the host's
   Mesa loads; Vulkan follows the rule above, in every process but a probe
   child: sharun sets its list again when Qrec starts one from the bundle,
-  and the child exits before the rule runs. Values pointing elsewhere are
-  the user's and stay. With no render node this process may open
+  and the child exits before the rule runs, but the bundle holds no
+  GStreamer Vulkan plugin to load there (below). Values pointing elsewhere
+  are the user's and stay. With no render node this process may open
   (`gpu::node_access`: access(2) for reading and writing, which opens no
   device, NVIDIA's included; a container without `/dev/dri`, a VM without
   3D), the window gets `GDK_DISABLE=gl,vulkan` and GTK draws with Cairo: the
@@ -2248,8 +2249,9 @@ its size, mtime, inode or change time changed (`ConfigFile`), and
   inherit the variable and keep the copy they find in it (noted), and
   every start finds a folder's copy at the same path, so GStreamer's
   registry, which rescans a plugin whose file name changed, rescans the
-  copied plugins only at the first start with a copy. The Nix package's and
-  the dev shell's folders hold no prober, so nothing changes there.
+  copied plugins only at the first start with a copy. The Nix package's,
+  the AppImage's and the dev shell's folders hold no prober (below), so
+  nothing changes there.
   `qrec --json doctor` (`data.va.startup`), the GUI's Copy report and the
   logs ("gpu: …") say what was set.
   Running processes depend on the copies: GStreamer's registry names each
@@ -2325,16 +2327,26 @@ its size, mtime, inode or change time changed (`ConfigFile`), and
   A§9.3) while the pick is for that node and GPU and its file is installed;
   each fresh detection makes the pick again or drops it. Recordings and
   `main()` keep the node's driver.
-- The Nix package ships gst-plugins-bad without `nvcodec` and `qsv`, which
-  hang the plugin scan on the dev machine (the runtime copy, above, covers
-  every other install).
+- The Nix package and the AppImage leave the same plugins out when they
+  are built: the flake's `gstPluginsBadFiltered` links every plugin of
+  gst-plugins-bad but `gst_plugins::DENIED`'s (the pinned nixpkgs builds
+  only `nvcodec` and `qsv` of them, which hang the plugin scan on the dev
+  machine), and the AppImage's build deletes them, and gst-python, before
+  bundling (`DROP_GST_PLUGINS` in `packaging/appimage/build.sh`;
+  `tune_appdir` fails the build if one was bundled). A test
+  (`the_packages_leave_out_the_denied_plugins`) keeps the flake's list
+  equal to `DENIED` and the AppImage's holding it, so the runtime copy
+  (above) has nothing to do in either package and covers every other
+  install.
 - The package (`nix build`, `flake.nix`; docs/GUI.md G§6.4) is the release
   binary wrapped by `wrapGAppsHook4`: the runtime tools (ffmpeg, `pactl`,
   `wl-copy`, v4l-utils) on `PATH`, Adwaita's and hicolor's icon themes on
   `XDG_DATA_DIRS`, and GStreamer's plugin path set to the package's own
-  plugins (`GST_PLUGIN_SYSTEM_PATH_1_0` replaced, not prefixed, and
-  `GST_PLUGIN_PATH_1_0` unset), so a session's plugin paths (NixOS sets one
-  for GNOME, with an unfiltered gst-plugins-bad) are never scanned. It
+  plugins (`GST_PLUGIN_SYSTEM_PATH_1_0` replaced, not prefixed;
+  `GST_PLUGIN_PATH_1_0` unset, and `GST_PLUGIN_PATH`, which GStreamer reads
+  when that one is unset, as in the AppImage), so a session's plugin paths
+  (NixOS sets one for GNOME, with an unfiltered gst-plugins-bad) are never
+  scanned. It
   installs the bundled fonts next to the binary (`share/qrec/fonts`) and
   the desktop entry and icons (`data/install.sh`): the pen's app icon
   (`data/icons/hicolor/`: its scalable SVG and its own PNGs at 16–512 px,

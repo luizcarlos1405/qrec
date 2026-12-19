@@ -28,11 +28,14 @@ debloated Mesa and glycin-ng. Then each build:
    mounted read-only, and installs it to the container's `/usr` with its desktop
    entry and icons (`data/install.sh`) and the GUI's fonts
    (`/usr/share/qrec/fonts`, downloaded and checked by hash);
-2. deletes the GStreamer plugins Qrec must not load: `nvcodec` (the only one
-   of the four GPU probers Arch installs with gst-plugins-bad; `qsv`, `msdk` and
-   `hip` are packages of their own, left out) and `python` (Arch's GES pulls in
-   gst-python, which would start a Python without its standard library in every
-   registry scan);
+2. deletes the GStreamer plugins Qrec must not load (`DROP_GST_PLUGINS`; after
+   step 3, `tune_appdir` stops the build if one was bundled): the six GPU
+   probers Qrec keeps out of every plugin scan (`gst_plugins::DENIED`, A§8.10;
+   a test keeps the list holding them), of which Arch installs `nvcodec` and
+   `vulkan` with gst-plugins-bad-libs (`qsv`, `msdk` and `hip` are packages of
+   their own, and Arch has no gstreamer-vaapi: those four are listed for
+   safety), and `python` (Arch's GES pulls in gst-python, which would start a
+   Python without its standard library in every registry scan);
 3. runs quick-sharun on `qrec`, `ffmpeg`, `ffprobe`, `pactl` and `wl-copy`,
    whose dlopen survey runs the window on a test-pattern project under Xvfb for
    25 s;
@@ -158,7 +161,7 @@ From the archive day unless said otherwise:
 | glibc, its loader | 2.44 | `ld-linux-x86-64.so.2` loads every bundled binary |
 | GTK 4, libadwaita | 4.24.1, 1.10.0 | with the GSettings schemas (and dconf's GIO module), the Adwaita 51 icon theme and cursors, hicolor, XKB data (xkeyboard-config 2.49), X11 locale and compose data, MIME data |
 | Image loading | gdk-pixbuf 2.44.8 with glycin-ng 0.5.3 (debloated), librsvg 2.63.4 | gdk-pixbuf 2.44 has no loader modules: glycin-ng decodes the formats, SVG through resvg, in-process, sandboxed with Landlock instead of GNOME glycin's bwrap (no user namespaces) |
-| GStreamer | 1.28.8 | core, `gst-plugin-scanner`, base, good, bad (without nvcodec, qsv, msdk, hip), ugly, libav, VA (`gst-plugin-va`), `pipewiresrc` (PipeWire 1.6.10), GES, gst-plugins-rs' `gtk4paintablesink` (0.15.4) |
+| GStreamer | 1.28.8 | core, `gst-plugin-scanner`, base, good, bad (without nvcodec, qsv, msdk, hip, vulkan), ugly, libav, VA (`gst-plugin-va`), `pipewiresrc` (PipeWire 1.6.10), GES, gst-plugins-rs' `gtk4paintablesink` (0.15.4) |
 | ffmpeg, ffprobe | 9.0.2 | Arch's build: libx264, libvpx, libopus, libsvtav1 (4.2.0), the native AAC encoder, VA-API; no libopenh264 (below) |
 | pactl | PulseAudio 17.0 | talks to the host's PulseAudio or pipewire-pulse |
 | wl-copy | wl-clipboard 2.3.0 | serves a copied image after Qrec quits |

@@ -13,18 +13,24 @@
       systems = [ "x86_64-linux" "aarch64-linux" ];
       forAllSystems = f: nixpkgs.lib.genAttrs systems (system: f nixpkgs.legacyPackages.${system});
 
-      # gst-plugins-bad without the plugins that hang the registry scan.
-      # nvcodec (CUDA) and qsv (oneVPL) probe every GPU inside
-      # gst-plugin-scanner; on the dev machine the NVIDIA driver on
-      # renderD128 can wedge, and then every gst::init() blocks forever.
-      # Qrec encodes with VA-API on the Intel node instead (docs/RECORDING.md).
+      # gst-plugins-bad without the plugins that hang the registry scan: the
+      # case line below is gst_plugins::DENIED (crates/qrec-shell/src/
+      # gst_plugins.rs, whose test keeps the two equal), the plugins that
+      # start GPU drivers or open render nodes while GStreamer lists its
+      # plugins. nvcodec (CUDA) and qsv (oneVPL) probe every GPU inside
+      # gst-plugin-scanner; on the dev machine the NVIDIA driver can wedge,
+      # and then every gst::init() blocks forever. Of the six, the pinned
+      # nixpkgs builds only nvcodec and qsv (nixpkgs' 1.28 adds hip); the
+      # other names cost nothing and keep a newer nixpkgs filtered too.
+      # Qrec encodes with VA-API on the Intel node instead
+      # (docs/RECORDING.md).
       gstPluginsBadFiltered =
         pkgs:
         pkgs.runCommand "gst-plugins-bad-qrec-${pkgs.gst_all_1.gst-plugins-bad.version}" { } ''
           mkdir -p $out/lib/gstreamer-1.0
           for f in ${pkgs.gst_all_1.gst-plugins-bad}/lib/gstreamer-1.0/*; do
             case "$(basename "$f")" in
-              libgstnvcodec.so | libgstqsv.so) ;;
+              libgsthip.so | libgstmsdk.so | libgstnvcodec.so | libgstqsv.so | libgstvaapi.so | libgstvulkan.so) ;;
               *) ln -s "$f" $out/lib/gstreamer-1.0/ ;;
             esac
           done
@@ -262,7 +268,11 @@
             # (NixOS sets one for GNOME: an unfiltered gst-plugins-bad, whose
             # nvcodec and qsv can wedge the registry scan on an NVIDIA GPU)
             # and GST_PLUGIN_PATH_1_0 were scanned too: the wrapper sets the
-            # first and unsets the second (WP10's code audit).
+            # first and unsets the second (WP10's code audit). It also
+            # unsets GST_PLUGIN_PATH, which GStreamer scans when
+            # GST_PLUGIN_PATH_1_0 is unset, as the AppImage's .env does
+            # (packaging/appimage/build.sh). GST_PLUGIN_SYSTEM_PATH needs
+            # nothing: GStreamer reads it only when the _1_0 one is unset.
             wrapped=()
             i=0
             while [ "$i" -lt "''${#gappsWrapperArgs[@]}" ]; do
@@ -275,7 +285,7 @@
                 i=$((i + 1))
               fi
             done
-            gappsWrapperArgs=("''${wrapped[@]}" --unset GST_PLUGIN_PATH_1_0)
+            gappsWrapperArgs=("''${wrapped[@]}" --unset GST_PLUGIN_PATH_1_0 --unset GST_PLUGIN_PATH)
           '';
           meta = {
             description = "Quick screen and camera recorder with a built-in editor";

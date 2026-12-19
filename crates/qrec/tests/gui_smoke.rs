@@ -693,15 +693,20 @@ fn assert_wrapper(package: &Path) {
         "the unfiltered gst-plugins-bad is on the wrapper's path: {unfiltered:?}"
     );
     // The package's plugins only: the system path set, not prefixed to a
-    // session's, and the user's unset (WP10's code audit).
+    // session's, and the user's unset (WP10's code audit), GST_PLUGIN_PATH
+    // too, which GStreamer reads when GST_PLUGIN_PATH_1_0 is unset (as the
+    // AppImage's .env does). Whole lines: one name starts the other.
     assert!(
         !wrapper.contains("GST_PLUGIN_SYSTEM_PATH_1_0=${GST_PLUGIN_SYSTEM_PATH_1_0"),
         "the wrapper prefixes the session's plugin path:\n{wrapper}"
     );
-    assert!(
-        wrapper.contains("unset GST_PLUGIN_PATH_1_0"),
-        "the wrapper keeps the session's user plugin path:\n{wrapper}"
-    );
+    for key in ["GST_PLUGIN_PATH_1_0", "GST_PLUGIN_PATH"] {
+        let unset = format!("unset {key}");
+        assert!(
+            wrapper.lines().any(|line| line.trim() == unset),
+            "the wrapper keeps the session's {key}:\n{wrapper}"
+        );
+    }
 }
 
 /// `<package>/bin/qrec <args> --json` as the CLI, in the env with none of
