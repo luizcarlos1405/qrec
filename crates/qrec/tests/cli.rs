@@ -8,7 +8,7 @@
 use std::ffi::{OsStr, OsString};
 use std::fs;
 use std::io::{BufRead, BufReader};
-use std::os::unix::fs::{PermissionsExt, symlink};
+use std::os::unix::fs::{MetadataExt, PermissionsExt, symlink};
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
 use std::thread;
@@ -17,6 +17,7 @@ use std::time::{Duration, Instant, SystemTime};
 use qrec_core::error::NOT_MY_SWAMP;
 use qrec_core::keymap::{NIRI_SNIPPET, global_snippet};
 use qrec_core::platform::{Desktop, QREC};
+use qrec_shell::gst_plugins;
 use qrec_shell::testkit::{
     MediaSpec, TestEnv, ffprobe, fixture, fixture_project, run_tool, write_project,
 };
@@ -2833,6 +2834,109 @@ fn record_start_without_a_gstreamer_element_is_a_missing_dependency() {
         "{error}"
     );
     wait_until_no_host(&env);
+}
+
+/// A plugin folder that holds GPU probers (A§8.10; empty files here, so
+/// nothing could probe a GPU even if one were scanned): `main()` points
+/// GStreamer at a copy of the folder without them, made of symlinks in
+/// Qrec's cache, the doctor says so (its JSON, and its text under the
+/// VA-API line), and GStreamer's registry knows the copy's plugins and no
+/// prober. The next start finds the same copy, so GStreamer finds its
+/// registry up to date and leaves it as it is.
+#[test]
+fn the_doctor_scans_a_copy_of_a_plugin_folder_without_its_gpu_probers() {
+    let env = TestEnv::new();
+    let dir = env.empty_dir("anywhere");
+    let plugins = env.root().join("plugins");
+    fs::create_dir_all(plugins.join("include")).unwrap();
+    for name in ["libgstnvcodec.so", "libgstvaapi.so", "libgstfake.so"] {
+        fs::write(plugins.join(name), "").unwrap();
+    }
+    let source = fs::metadata(&plugins).unwrap();
+    let copy = gst_plugins::mirror_dir(&env.cache_home().join("qrec"), &plugins, source.ino());
+    let registry = env.root().join("registry.bin");
+    let bus = no_bus(&env);
+    let vars = [
+        ("GST_PLUGIN_SYSTEM_PATH_1_0", plugins.as_os_str()),
+        ("GST_PLUGIN_PATH_1_0", OsStr::new("")),
+        ("GST_REGISTRY_1_0", registry.as_os_str()),
+        ("DBUS_SESSION_BUS_ADDRESS", bus.as_os_str()),
+    ];
+    let doctor = || {
+        let out = qrec_with(&env, &dir, &["--json", "doctor"], &vars);
+        assert!(matches!(out.code, Some(0 | 5)), "{out:?}");
+        out
+    };
+
+    let first = doctor();
+    let report = doctor_report(&first);
+    let startup: Vec<&str> = report["va"]["startup"]
+        .as_array()
+        .unwrap_or_else(|| panic!("no startup lines: {report}"))
+        .iter()
+        .map(|line| line.as_str().expect("a line"))
+        .collect();
+    let set = format!(
+        "set GST_PLUGIN_SYSTEM_PATH_1_0={} (was {})",
+        copy.display(),
+        plugins.display()
+    );
+    assert!(startup.contains(&set.as_str()), "{startup:#?}");
+    let scans = format!(
+        "GStreamer scans {}: {} without libgstnvcodec.so and libgstvaapi.so, GPU probers Qrec \
+         doesn't use",
+        copy.display(),
+        plugins.display()
+    );
+    assert!(startup.contains(&scans.as_str()), "{startup:#?}");
+    let mut names: Vec<String> = fs::read_dir(&copy)
+        .unwrap()
+        .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+        .collect();
+    names.sort();
+    assert_eq!(names, ["include", "libgstfake.so"]);
+    for name in &names {
+        assert_eq!(fs::read_link(copy.join(name)).unwrap(), plugins.join(name));
+    }
+    // GStreamer keeps an entry for a file it can't load (an empty one), so
+    // the registry names the copy's plugin, and no prober.
+    let bytes = fs::read(&registry).unwrap();
+    let holds = |needle: &str| bytes.windows(needle.len()).any(|w| w == needle.as_bytes());
+    let fake = copy.join("libgstfake.so");
+    assert!(
+        holds(&fake.to_string_lossy()),
+        "{} isn't in the registry",
+        fake.display()
+    );
+    for prober in ["libgstnvcodec", "libgstvaapi"] {
+        assert!(!holds(prober), "{prober} is in the registry");
+    }
+    let written = fs::metadata(&registry).unwrap().modified().unwrap();
+
+    let second = doctor();
+    let report = doctor_report(&second);
+    assert!(
+        report["va"]["startup"]
+            .as_array()
+            .is_some_and(|lines| lines.iter().any(|line| line == set.as_str())),
+        "{report}"
+    );
+    assert_eq!(
+        fs::metadata(&registry).unwrap().modified().unwrap(),
+        written,
+        "the second start rewrote the registry"
+    );
+
+    // The text lists the same lines, under its VA-API line.
+    let text = qrec_with(&env, &dir, &["doctor"], &vars);
+    assert!(matches!(text.code, Some(0 | 5)), "{text:?}");
+    for line in [&set, &scans] {
+        assert!(
+            text.stdout.contains(&format!("\n  {line}\n")),
+            "{}",
+            text.stdout
+        );
+    }
 }
 
 /// Only a closed pipe is quiet (A§8.6): a stdout that can't take the

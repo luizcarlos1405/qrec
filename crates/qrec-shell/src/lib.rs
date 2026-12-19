@@ -10,8 +10,8 @@
 //! foundation; `store`, `lock`, `host::{lockfile,publish}`, `watcher` →
 //! store; `session`, `facts`, `caps`, `timers`, `proc`, `spawn` → session;
 //! `ipc`, `host::{headless,cli_host,signals,spawn}` → ipc; `media`,
-//! `sources`, `doctor` → media; `capture`, `gpu`, `gst_init`, `ges_render`,
-//! `player` → capture; `config_file`, `keys_file` → meta.
+//! `sources`, `doctor` → media; `capture`, `gpu`, `gst_init`, `gst_plugins`,
+//! `ges_render`, `player` → capture; `config_file`, `keys_file` → meta.
 
 pub mod caps;
 pub mod capture;
@@ -25,6 +25,7 @@ pub mod ges_render;
 pub mod gpu;
 #[cfg(feature = "gst")]
 pub mod gst_init;
+pub mod gst_plugins;
 pub mod host;
 pub mod ipc;
 pub mod keys_file;

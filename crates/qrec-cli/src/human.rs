@@ -815,9 +815,12 @@ pub(crate) fn sources(inv: &Value) -> Vec<String> {
 /// "Session: X11 (xfce) · screens: x11 (DISPLAY=:0)") comes first, with
 /// the AppImage Qrec runs from under it (`platform.appImage`), then
 /// the checks: a failed one is `MISSING` when the app needs it, `off` when
-/// only features do (`neededFor`) and optional otherwise; the global
-/// shortcuts for the desktop (`shortcuts`: its heading, then its text) and
-/// a line per feature that is off (`featuresOff`) come before the verdict.
+/// only features do (`neededFor`) and optional otherwise; the VA-API device
+/// (`va.device`, "none" without one) with what `main()` changed in the
+/// environment at startup and the report's note under it (`va.startup`,
+/// `va.note`); the global shortcuts for the desktop (`shortcuts`: its
+/// heading, then its text) and a line per feature that is off
+/// (`featuresOff`) come before the verdict.
 pub(crate) fn doctor(report: &Value, verbose: u8) -> (Vec<String>, bool) {
     let checks = report
         .get("checks")
@@ -879,11 +882,28 @@ pub(crate) fn doctor(report: &Value, verbose: u8) -> (Vec<String>, bool) {
     }
     if let Some(va) = report.get("va").filter(|v| !v.is_null()) {
         let device = va.get("device").and_then(Value::as_str);
+        // What main() changed and noted at startup (A§8.10), then the
+        // report's own note, as the window's Copy report lists them.
+        let mut more: Vec<String> = va
+            .get("startup")
+            .and_then(Value::as_array)
+            .into_iter()
+            .flatten()
+            .filter_map(Value::as_str)
+            .chain(va.get("note").and_then(Value::as_str))
+            .map(|line| format!("  {line}"))
+            .collect();
         match device {
             Some(device) => lines.push(format!("\nVA-API device: {device}")),
-            None if verbose > 0 => lines.push(format!("\nVA-API: {va}")),
+            // The whole report, those lines included.
+            None if verbose > 0 => {
+                lines.push(format!("\nVA-API: {va}"));
+                more.clear();
+            }
+            None if !more.is_empty() => lines.push("\nVA-API device: none".to_owned()),
             None => {}
         }
+        lines.extend(more);
     }
     let shortcuts = report.get("shortcuts");
     let field = |key: &str| shortcuts.and_then(|s| s.get(key)).and_then(Value::as_str);
@@ -1451,6 +1471,43 @@ mod tests {
             ]
         );
         assert!(!lines.iter().any(|l| l.contains("binds {")), "{lines:?}");
+
+        // The VA-API device, then what main() changed at startup and the
+        // report's note under it, as the window's Copy report lists them.
+        let mut with_va = report.clone();
+        with_va["va"] = json!({
+            "device": "/dev/dri/renderD128",
+            "startup": [
+                "set LIBVA_DRIVER_NAME=iHD",
+                "set GST_PLUGIN_SYSTEM_PATH_1_0=/c/qrec/gst-plugins-0123456789abcdef \
+                 (was /usr/lib/gstreamer-1.0)"
+            ],
+            "note": "the VA encoder probe failed: no answer within 10 s"
+        });
+        let under_va = [
+            "  set LIBVA_DRIVER_NAME=iHD",
+            "  set GST_PLUGIN_SYSTEM_PATH_1_0=/c/qrec/gst-plugins-0123456789abcdef \
+             (was /usr/lib/gstreamer-1.0)",
+            "  the VA encoder probe failed: no answer within 10 s",
+        ];
+        let (lines, _) = doctor(&with_va, 0);
+        let at = lines
+            .iter()
+            .position(|l| l == "\nVA-API device: /dev/dri/renderD128")
+            .unwrap_or_else(|| panic!("{lines:?}"));
+        assert_eq!(lines[at + 1..at + 4], under_va, "{lines:?}");
+        // No device: the same lines, under "none"; nothing without them.
+        with_va["va"]["device"] = Value::Null;
+        let (lines, _) = doctor(&with_va, 0);
+        let at = lines
+            .iter()
+            .position(|l| l == "\nVA-API device: none")
+            .unwrap_or_else(|| panic!("{lines:?}"));
+        assert_eq!(lines[at + 1..at + 4], under_va, "{lines:?}");
+        with_va["va"] = json!({"device": null, "startup": [], "note": null});
+        let (lines, _) = doctor(&with_va, 0);
+        assert!(!lines.iter().any(|l| l.contains("VA-API")), "{lines:?}");
+
         let missing = json!({"checks": [{"id": "ffmpeg", "required": true, "neededFor": ["app"], "ok": false, "detail": "not found"}]});
         let (lines, failed) = doctor(&missing, 0);
         assert!(failed);

@@ -25,6 +25,18 @@
   driver. Every Qrec process does now, so the command line, `qrec doctor`
   and the headless recording host don't let Vulkan load NVIDIA's driver
   either.
+- Where GStreamer comes from the distribution's packages (Qrec built from
+  source on Arch, Debian or Ubuntu, for example), GStreamer loaded its
+  GPU-probing plugins (nvcodec, qsv, msdk, hip, vaapi and vulkan) while it
+  listed its plugins, which could hang Qrec's start on a computer with an
+  NVIDIA GPU. Qrec uses none of them, and now points GStreamer at a copy of
+  each plugin folder without them: a folder of links in `~/.cache/qrec`.
+  `qrec doctor` and the logs say which folders it replaced.
+- `qrec doctor` didn't list what Qrec changed in the GPU environment when
+  it started (the VA-API driver, Vulkan's driver list, a plugin folder's
+  copy) or what it left alone because you had set it; only
+  `qrec --json doctor` did. It lists them now, under the VA-API device
+  line, as the window's Copy report does.
 
 ## 0.2.1 (2026-11-17)
 

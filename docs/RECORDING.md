@@ -451,6 +451,13 @@ else libx264, else libopenh264 (A§9.3).
   NVIDIA node hangs (see "Hardware encoding" above). Qrec never VA-probes
   an NVIDIA node, configured or not: there, recordings and exports encode
   on the CPU.
+- **GStreamer's GPU probers.** nvcodec, qsv, msdk, hip, vaapi
+  (gstreamer-vaapi) and vulkan start GPU drivers or open render nodes
+  while GStreamer lists its plugins, which can stall `gst::init` on a
+  machine with an NVIDIA GPU. Qrec uses none of them and points GStreamer
+  at a copy of each plugin folder without them (A§8.10). Checked on this
+  machine only with empty files of those names next to the dev shell's
+  plugins, never with the real ones.
 - **OpenH264's error line at the end of a take.** Where openh264enc
   records, each encoder prints one `Error:CWelsH264SVCEncoder::EncodeFrame(),
   cmInitParaError.` at EOS: GStreamer's drain calls `EncodeFrame` without a

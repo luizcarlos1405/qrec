@@ -1,0 +1,71 @@
+---
+source: crates/qrec-shell/src/gst_plugins.rs
+expression: out
+---
+=== Arch: nvcodec and vulkan (gst-plugins-bad-libs), python (GES)
+set GST_PLUGIN_SYSTEM_PATH_1_0=/home/u/.local/share/gstreamer-1.0/plugins:/home/u/.cache/qrec/gst-plugins-bf02aa76ab465c79
+GStreamer scans /home/u/.cache/qrec/gst-plugins-bf02aa76ab465c79: /usr/lib/gstreamer-1.0 without libgstnvcodec.so and libgstvulkan.so, GPU probers Qrec doesn't use
+  /home/u/.cache/qrec/gst-plugins-bf02aa76ab465c79 links to gst-completion-helper, gst-plugin-scanner, gst-ptp-helper, include, libgstcoreelements.so, libgstpython.so, libgstva.so, python
+
+=== Ubuntu 26.04: hip, nvcodec, qsv and vulkan (-bad), vaapi (gstreamer1.0-vaapi)
+set GST_PLUGIN_SYSTEM_PATH_1_0=/home/u/.local/share/gstreamer-1.0/plugins:/home/u/.cache/qrec/gst-plugins-19206959b638aeea
+GStreamer scans /home/u/.cache/qrec/gst-plugins-19206959b638aeea: /usr/lib/x86_64-linux-gnu/gstreamer-1.0 without libgsthip.so, libgstnvcodec.so, libgstqsv.so, libgstvaapi.so and libgstvulkan.so, GPU probers Qrec doesn't use
+  /home/u/.cache/qrec/gst-plugins-19206959b638aeea links to include, libgstcoreelements.so, libgstva.so
+
+=== Debian testing: hip, msdk, nvcodec and qsv (-bad)
+set GST_PLUGIN_SYSTEM_PATH_1_0=/home/u/.local/share/gstreamer-1.0/plugins:/home/u/.cache/qrec/gst-plugins-19206959b638aeea
+GStreamer scans /home/u/.cache/qrec/gst-plugins-19206959b638aeea: /usr/lib/x86_64-linux-gnu/gstreamer-1.0 without libgsthip.so, libgstmsdk.so, libgstnvcodec.so and libgstqsv.so, GPU probers Qrec doesn't use
+  /home/u/.cache/qrec/gst-plugins-19206959b638aeea links to include, libgstcoreelements.so, libgstva.so
+
+=== Fedora's layout, no prober: nothing changes
+
+=== the Nix package: its wrapper's folders hold no prober
+
+=== XDG_DATA_HOME names the user's plugin folder (with GLib's slashes)
+set GST_PLUGIN_SYSTEM_PATH_1_0=/data/u/gstreamer-1.0/plugins:/home/u/.cache/qrec/gst-plugins-bf02aa76ab465c79
+GStreamer scans /home/u/.cache/qrec/gst-plugins-bf02aa76ab465c79: /usr/lib/gstreamer-1.0 without libgstnvcodec.so and libgstvulkan.so, GPU probers Qrec doesn't use
+  /home/u/.cache/qrec/gst-plugins-bf02aa76ab465c79 links to gst-completion-helper, gst-plugin-scanner, gst-ptp-helper, include, libgstcoreelements.so, libgstpython.so, libgstva.so, python
+
+=== the user's GST_PLUGIN_PATH_1_0: empty, relative and missing entries stay
+set GST_PLUGIN_PATH_1_0=/home/u/.cache/qrec/gst-plugins-d1e8800eac7b13d3::relative/dir:/missing (was /opt/gst/lib/gstreamer-1.0::relative/dir:/missing)
+GStreamer scans /home/u/.cache/qrec/gst-plugins-d1e8800eac7b13d3: /opt/gst/lib/gstreamer-1.0 without libgstnvcodec.so, GPU probers Qrec doesn't use
+  /home/u/.cache/qrec/gst-plugins-d1e8800eac7b13d3 links to libgstfoo.so
+
+=== a Flatpak runtime: the unsuffixed GST_PLUGIN_SYSTEM_PATH, no "was"
+set GST_PLUGIN_SYSTEM_PATH_1_0=/app/lib/gstreamer-1.0:/usr/lib/extensions/gstreamer-1.0:/usr/lib/x86_64-linux-gnu/codecs-extra/lib/gstreamer-1.0:/home/u/.cache/qrec/gst-plugins-314266044cc7dcbe
+GStreamer scans /home/u/.cache/qrec/gst-plugins-314266044cc7dcbe: /usr/lib/x86_64-linux-gnu/gstreamer-1.0 without libgsthip.so, libgstnvcodec.so, libgstqsv.so and libgstvulkan.so, GPU probers Qrec doesn't use
+  /home/u/.cache/qrec/gst-plugins-314266044cc7dcbe links to libgstcoreelements.so, libgstva.so
+
+=== the AppImage: its bundle holds no prober
+
+=== started by another Qrec process on Arch: its copy stays
+GStreamer scans /home/u/.cache/qrec/gst-plugins-bf02aa76ab465c79, a copy without the GPU probers made by the Qrec process that started this one
+
+=== a copy an older Qrec made still holds a prober: copied again
+set GST_PLUGIN_SYSTEM_PATH_1_0=/home/u/.cache/qrec/gst-plugins-c90ab5f507f8a3ac (was /home/u/.cache/qrec/gst-plugins-0123456789abcdef)
+GStreamer scans /home/u/.cache/qrec/gst-plugins-c90ab5f507f8a3ac: /home/u/.cache/qrec/gst-plugins-0123456789abcdef without libgstvaapi.so, GPU probers Qrec doesn't use
+  /home/u/.cache/qrec/gst-plugins-c90ab5f507f8a3ac links to libgstcoreelements.so
+
+=== no HOME: the copy goes to the runtime folder
+set GST_PLUGIN_SYSTEM_PATH_1_0=/data/u/gstreamer-1.0/plugins:/run/user/1000/qrec/gst-plugins-bf02aa76ab465c79
+GStreamer scans /run/user/1000/qrec/gst-plugins-bf02aa76ab465c79: /usr/lib/gstreamer-1.0 without libgstnvcodec.so and libgstvulkan.so, GPU probers Qrec doesn't use
+  /run/user/1000/qrec/gst-plugins-bf02aa76ab465c79 links to gst-completion-helper, gst-plugin-scanner, gst-ptp-helper, include, libgstcoreelements.so, libgstpython.so, libgstva.so, python
+
+=== no HOME and no runtime folder: no copy
+no folder for a copy of /usr/lib/gstreamer-1.0 without the GPU probers (XDG_CACHE_HOME, HOME and XDG_RUNTIME_DIR are unset or relative): GStreamer will scan libgstnvcodec.so and libgstvulkan.so, GPU probers that can stall its plugin scan
+
+=== no libgstreamer among the process's libraries
+libgstreamer-1.0 isn't among this process's libraries: Qrec can't tell which folder holds GStreamer's plugins and leaves them as they are
+
+=== neither XDG_DATA_HOME nor HOME
+neither XDG_DATA_HOME nor HOME is set: Qrec leaves GStreamer's plugin folders as they are
+
+=== GST_PLUGIN_SYSTEM_PATH_1_0 set but empty: GStreamer scans no system folder
+
+=== the cache can't hold the copy: the runtime folder does
+set GST_PLUGIN_SYSTEM_PATH_1_0=/home/u/.local/share/gstreamer-1.0/plugins:/run/user/1000/qrec/gst-plugins-bf02aa76ab465c79
+GStreamer scans /run/user/1000/qrec/gst-plugins-bf02aa76ab465c79: /usr/lib/gstreamer-1.0 without libgstnvcodec.so and libgstvulkan.so, GPU probers Qrec doesn't use (can't build /home/u/.cache/qrec/gst-plugins-bf02aa76ab465c79: permission denied)
+  /run/user/1000/qrec/gst-plugins-bf02aa76ab465c79 links to gst-completion-helper, gst-plugin-scanner, gst-ptp-helper, include, libgstcoreelements.so, libgstpython.so, libgstva.so, python
+
+=== neither can: GStreamer scans the probers
+can't build a copy of /usr/lib/gstreamer-1.0 without the GPU probers (/home/u/.cache/qrec/gst-plugins-bf02aa76ab465c79: permission denied; /run/user/1000/qrec/gst-plugins-bf02aa76ab465c79: permission denied): GStreamer will scan libgstnvcodec.so and libgstvulkan.so, GPU probers that can stall its plugin scan

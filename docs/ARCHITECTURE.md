@@ -134,7 +134,8 @@ crates/qrec-shell/src/
   session/ facts.rs caps.rs timers.rs proc.rs spawn.rs           owner: session
   ipc/ host/{headless,cli_host,gui,takeover,signals,spawn}.rs     owner: ipc
   media/ sources.rs doctor.rs                                     owner: media
-  capture/ gpu.rs gst_init.rs ges_render.rs player.rs             owner: capture
+  capture/ gpu.rs gst_init.rs gst_plugins.rs ges_render.rs
+    player.rs                                                     owner: capture
   config_file.rs keys_file.rs                                     owner: meta
 crates/qrec-cli/, crates/qrec/                                    owner: cli
 crates/qrec-gui/                                                  owners: G§3.16
@@ -1615,7 +1616,11 @@ log past 8 MiB to `.log.1` first, but only under the exclusive lock, so
 never while a window writes to it (a second `qrec` on a held project
 appends instead) and never twice at once; "host disconnected" names it for
 a GUI host), cache `$XDG_CACHE_HOME/qrec`
-(capabilities). Socket:
+(capabilities, GStreamer's registry and the copies of plugin folders
+without the GPU probers, A§8.10; a copy the cache can't hold goes to
+`$XDG_RUNTIME_DIR/qrec` instead, as a folder named `gst-plugins-<hex>`
+that host discovery ignores, along with the dot-named temporary links
+that update it). Socket:
 `<runtime>/<sha256(canonical project dir) hex>.sock`; refuse paths over 107
 bytes. The publish name (A§8.3 step 1) is never longer, so every socket path
 that fits works for hosts too, whatever their pid.
@@ -2191,6 +2196,70 @@ its size, mtime, inode or change time changed (`ConfigFile`), and
   plugin scan (whose `va` plugin opens every render node) runs only when
   Qrec's plugins change; `LV2_PATH`, `LADSPA_PATH` and `FREI0R_PATH` become
   empty, so the scan never loads the user's effect plugins (Qrec uses none).
+- Still in that step (`gst_plugins::prepare`), GStreamer's GPU probers stay
+  out of its plugin scan, wherever they were installed: `libgsthip.so`,
+  `libgstmsdk.so`, `libgstnvcodec.so`, `libgstqsv.so`, `libgstvaapi.so` and
+  `libgstvulkan.so` (`gst_plugins::DENIED`) start GPU drivers or open render
+  nodes of their own choosing in `plugin_init`, which can stall `gst::init`
+  on a machine with an NVIDIA GPU, and their registry entries depend on
+  variables (`VK_*`, `DISPLAY`, `WAYLAND_DISPLAY`) and device nodes that
+  make GStreamer rescan them. Qrec uses none of them. `main()` takes each
+  list GStreamer would scan, in its order: `GST_PLUGIN_PATH_1_0`, else
+  `GST_PLUGIN_PATH`; then `GST_PLUGIN_SYSTEM_PATH_1_0`, else
+  `GST_PLUGIN_SYSTEM_PATH`, else GStreamer's default (the user's
+  `gstreamer-1.0/plugins` in GLib's user data folder, then `gstreamer-1.0`
+  next to the libgstreamer this process mapped, read from
+  `/proc/self/maps`). An entry that is an absolute path to a folder holding
+  one of those names is replaced, at its place in the list, by a copy of
+  the folder without them: `<cache>/qrec/gst-plugins-<16 hex>`
+  (`gst_plugins::mirror_dir`: SHA-256 of the folder's path bytes, a NUL and
+  its `st_ino`, so a distrobox sharing `$HOME` gets a copy of its own),
+  holding a symlink to each of the folder's other entries (plugins,
+  subfolders such as gst-python's `python/`, helper executables); only the
+  top level is filtered. Every other entry stays byte for byte, and the
+  `_1_0` variable is set to the new list (the doctor prints the old value,
+  if any) only when an entry was replaced. Each start syncs the copy before
+  the variable is set: links first, a wrong entry replaced atomically by a
+  temporary link renamed over it (`.gst-plugins-link-<pid>-<attempt>` next
+  to the copies, a leftover of that name removed first), then stray entries
+  removed; a real folder in a copy is an error, never removed. Nothing is
+  written before `lstat` shows that no one else can put a plugin there:
+  `<cache>/qrec` and the copy must be real folders (not symlinks) of this
+  user that others can't write to (group-writable is fine, for umask 002's
+  user-private groups), each created 0700 when missing. When
+  `<cache>/qrec` can't hold the copy, the same layout under
+  `$XDG_RUNTIME_DIR/qrec` does, checked as the IPC checks Qrec's runtime
+  folder (A§8.2, `paths::ensure_private_dir`: created 0700, then a real
+  folder of this user with mode exactly 0700). A folder that fails is
+  refused, never repaired; when neither can hold the copy, the folder
+  stays and the note says that GStreamer will scan the probers. A process
+  that already runs other threads builds no copy
+  (its variables aren't set either). Copies are never deleted: each is a
+  few KB of links, a new one appears only when a folder's path or inode
+  changes (a reinstall that gives it a new inode), and one that looks
+  unused may serve a Qrec in another mount namespace sharing `$HOME`. The
+  name leaves out the folder's device number (`st_dev`): an overlay (a
+  container's root on overlayfs or fuse-overlayfs, as in a distrobox or
+  toolbox) takes a free anonymous one each time it is mounted, so each
+  container start would get a new copy whose plugins GStreamer rescans.
+  The folder's inode (its image layer's, or its copy-up's) stays the same
+  across container starts and still keeps a container's copy apart from
+  the host's. The processes a Qrec process starts
+  inherit the variable and keep the copy they find in it (noted), and
+  every start finds a folder's copy at the same path, so GStreamer's
+  registry, which rescans a plugin whose file name changed, rescans the
+  copied plugins only at the first start with a copy. The Nix package's and
+  the dev shell's folders hold no prober, so nothing changes there.
+  `qrec --json doctor` (`data.va.startup`), the GUI's Copy report and the
+  logs ("gpu: …") say what was set.
+  Running processes depend on the copies: GStreamer's registry names each
+  copied plugin by its file in the copy, and GStreamer loads a plugin when
+  an element first needs it, so deleting a copy while Qrec runs (clearing
+  `~/.cache`) makes every plugin of it that isn't loaded yet fail to load
+  ("no element") until the next start builds the copy again (README, GPU
+  note). Two installed Qrec versions whose `DENIED` lists differ share a
+  folder's copy, and each start syncs it to its own list, so GStreamer
+  rescans the plugins that differ whenever the other version ran last.
 - Commands that only need ffmpeg never initialize GStreamer.
 - `gst::init()` runs on a helper thread; the caller waits ≤ 30 s, then prints
   "GStreamer is stuck scanning plugins (a GPU driver is probably hung); see
@@ -2215,11 +2284,14 @@ its size, mtime, inode or change time changed (`ConfigFile`), and
   `va*h264lpenc` bound to the node (`VaapiCaps::gst_h264_factory`,
   `gst_h264_lp_factory`) and whether the registry has x264enc and
   openh264enc (looked up, never loaded: `Capabilities::gst_h264`). Its
-  stdout goes to a temp file, its stderr to the caps log. Gui and Headless
-  hosts run it (`caps::gst_probe`), under the fake backend too but without
-  a node, so no render node is probed there; the CLI doctor runs it for the
-  node's VA encoder alone (A§8.12). A cold registry costs it 0.3–0.8 s on
-  the dev machine. The child's `LIBVA_DRIVER_NAME` is
+  stdout goes to a temp file, its stderr to the caps log. Outside an
+  AppImage the child inherits its parent's plugin path, copies without the
+  GPU probers included, and its Vulkan pin, so it scans what the parent
+  scans. Gui and Headless hosts run it (`caps::gst_probe`), under the fake
+  backend too but without a node, so no render node is probed there; the
+  CLI doctor runs it for the node's VA encoder alone (A§8.12). A cold
+  registry costs it 0.3–0.8 s on the dev machine. The child's
+  `LIBVA_DRIVER_NAME` is
   `gpu::child_libva_driver`'s: this process's when it fits the node's
   vendor (`main()` pinned it), else the node's; without a node it keeps
   this process's. One child, one driver: GStreamer's registry notes
@@ -2254,7 +2326,8 @@ its size, mtime, inode or change time changed (`ConfigFile`), and
   each fresh detection makes the pick again or drops it. Recordings and
   `main()` keep the node's driver.
 - The Nix package ships gst-plugins-bad without `nvcodec` and `qsv`, which
-  hang the plugin scan on the dev machine.
+  hang the plugin scan on the dev machine (the runtime copy, above, covers
+  every other install).
 - The package (`nix build`, `flake.nix`; docs/GUI.md G§6.4) is the release
   binary wrapped by `wrapGAppsHook4`: the runtime tools (ffmpeg, `pactl`,
   `wl-copy`, v4l-utils) on `PATH`, Adwaita's and hicolor's icon themes on
@@ -2828,6 +2901,9 @@ h264_vaapi check (a 10 s child, run again with Intel's other driver where
 the node's fails, as capability detection does: `exportDriver` is the one
 that passed, which exports load), GStreamer's VA encoders and the one bound
 to the node (`gstFactory`), and what `main()` changed at startup (A§8.10).
+Both texts list those lines (`startup`) and the report's `note` under
+their VA-API line: `qrec doctor` under the device ("none" without one),
+the window's Copy report (`DoctorReport::to_text`) under the render nodes.
 Without an Intel or AMD node the `vaapi` and `gst.vah264enc` rows inform
 instead of failing: no render node (a virtual machine without 3D
 acceleration, or no GPU driver), or each node named (NVIDIA, which has no

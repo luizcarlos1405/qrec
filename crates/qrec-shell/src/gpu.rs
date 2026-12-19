@@ -30,7 +30,11 @@
 //!    Vulkan loader opens every render node, NVIDIA's included, while it
 //!    enumerates devices, even with the driver pinned. Inside an AppImage
 //!    with no render node it may open, `GDK_DISABLE=gl,vulkan`: GTK draws
-//!    with Cairo, since the bundled Mesa has no llvmpipe.
+//!    with Cairo, since the bundled Mesa has no llvmpipe,
+//! 5. keeps GStreamer's registry in Qrec's cache ([`plan_gst_env`]) and the
+//!    GPU probers (nvcodec, qsv, msdk, hip, vaapi, vulkan) out of its plugin
+//!    scan: each plugin folder that holds one is replaced in the plugin
+//!    path by a copy of symlinks without them ([`crate::gst_plugins`]).
 //!
 //! Inside an AppImage (`$APPDIR` holds this executable: [`appimage_dir`])
 //! the graphics manifests come from the bundle first (`$APPDIR/share`), and
@@ -92,6 +96,8 @@ use std::time::Duration;
 
 use qrec_core::state::GstH264Caps;
 use serde::{Deserialize, Serialize};
+
+use crate::gst_plugins;
 
 /// PCI vendor ids.
 pub const VENDOR_INTEL: u16 = 0x8086;
@@ -710,7 +716,9 @@ pub fn plan_gpu_env(inputs: &GpuEnvInputs<'_>) -> GpuEnvPlan {
     // CLI, the headless host; the probe children inherit it, outside an
     // AppImage): one driver list wherever Vulkan loads. A pin that already
     // names the chosen driver (the CLI's, which the headless host it starts
-    // inherits) stays, noted as such rather than as the user's.
+    // inherits) stays, noted as such rather than as the user's. GStreamer's
+    // Vulkan plugin, whose registry entry notes these variables, is out of
+    // the plugin scan (gst_plugins).
     if intel_or_amd && nvidia_present {
         let pinned = inputs.vulkan_icd.as_deref().filter(|file| {
             [VK_DRIVER_FILES, VK_ICD_FILENAMES]
@@ -823,26 +831,22 @@ pub const GST_REGISTRY: &str = "GST_REGISTRY_1_0";
 /// elements. Qrec uses none of these effects.
 pub const EFFECT_PLUGIN_PATHS: [&str; 3] = ["LV2_PATH", "LADSPA_PATH", "FREI0R_PATH"];
 
-/// Step 4: GStreamer's plugin scan stays Qrec's own. The registry is Qrec's
+/// Step 5: GStreamer's plugin scan stays Qrec's own. The registry is Qrec's
 /// cache file (`$XDG_CACHE_HOME/qrec/gstreamer-registry-<arch>.bin`) unless
 /// the user names one, so other GStreamer apps never make it stale and the
 /// scan, which opens every render node through the `va` plugin, runs only
 /// when Qrec's plugins change. The LV2, LADSPA and frei0r search paths are
 /// emptied, so the scan never loads the user's effect plugins (and their
-/// warnings) into the recorder.
+/// warnings) into the recorder. The GPU probers stay out of the scan too
+/// ([`crate::gst_plugins`]).
 pub fn plan_gst_env(env: &dyn Fn(&str) -> Option<String>) -> GpuEnvPlan {
     let mut plan = GpuEnvPlan::default();
     let inherited = |key: &str| env(key).filter(|v| !v.is_empty());
     if inherited(GST_REGISTRY).is_none() {
-        let cache = inherited("XDG_CACHE_HOME")
-            .or_else(|| inherited("HOME").map(|home| format!("{home}/.cache")));
-        match cache {
-            Some(cache) => plan.changes.push(EnvChange {
+        match qrec_cache_dir(env) {
+            Some(dir) => plan.changes.push(EnvChange {
                 key: GST_REGISTRY.into(),
-                value: format!(
-                    "{cache}/qrec/gstreamer-registry-{}.bin",
-                    std::env::consts::ARCH
-                ),
+                value: format!("{dir}/gstreamer-registry-{}.bin", std::env::consts::ARCH),
                 previous: None,
             }),
             None => plan.notes.push(
@@ -861,6 +865,17 @@ pub fn plan_gst_env(env: &dyn Fn(&str) -> Option<String>) -> GpuEnvPlan {
         }
     }
     plan
+}
+
+/// `<cache>/qrec` as text: `$XDG_CACHE_HOME/qrec`, else `$HOME/.cache/qrec`
+/// (empty values count as unset). It holds GStreamer's registry
+/// ([`plan_gst_env`]) and the copies of its plugin folders
+/// ([`crate::gst_plugins`]); `None` without either variable.
+pub(crate) fn qrec_cache_dir(env: &dyn Fn(&str) -> Option<String>) -> Option<String> {
+    let inherited = |key: &str| env(key).filter(|v| !v.is_empty());
+    let cache = inherited("XDG_CACHE_HOME")
+        .or_else(|| inherited("HOME").map(|home| format!("{home}/.cache")))?;
+    Some(format!("{cache}/qrec"))
 }
 
 /// Directories holding `glvnd/` and `vulkan/` data, in the order they are
@@ -1334,7 +1349,14 @@ pub fn prepare_gpu_env(inputs: &GpuInputs) -> GpuReport {
     changes.extend(gst.changes);
     let mut notes = plan.notes;
     notes.extend(gst.notes);
-    let applied = match apply_changes(&changes, thread_count()) {
+    // The copies of GStreamer's plugin folders must exist before its first
+    // scan, and are built only where the variables can be set: in a
+    // single-threaded process.
+    let threads = thread_count();
+    let plugins = gst_plugins::prepare(threads == Some(1));
+    changes.extend(plugins.changes);
+    notes.extend(plugins.notes);
+    let applied = match apply_changes(&changes, threads) {
         Ok(()) => true,
         Err(note) => {
             notes.push(note);
@@ -3470,12 +3492,19 @@ mod tests {
             appdir: None,
         });
         assert_eq!(report.choice.as_ref().unwrap().origin, DeviceOrigin::Config);
-        // No GPU variable; the GStreamer ones (step 4) aren't applied here.
+        // No GPU variable; the GStreamer ones (step 5) aren't applied here,
+        // and no copy of a plugin folder is built (gst_plugins).
+        let gstreamer = [
+            GST_REGISTRY,
+            gst_plugins::PLUGIN_PATH,
+            gst_plugins::PLUGIN_SYSTEM_PATH,
+        ];
         assert!(
             report
                 .changes
                 .iter()
-                .all(|c| c.key == GST_REGISTRY || EFFECT_PLUGIN_PATHS.contains(&c.key.as_str())),
+                .all(|c| gstreamer.contains(&c.key.as_str())
+                    || EFFECT_PLUGIN_PATHS.contains(&c.key.as_str())),
             "{report:?}"
         );
         assert_eq!(report.applied, report.changes.is_empty(), "{report:?}");

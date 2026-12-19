@@ -108,9 +108,10 @@ the screen choice is remembered; on Hyprland, the restore-token box in its
 picker. From the AppImage it names the AppImage, and gives install commands
 only for the system's parts: the AppImage bundles the rest. A GPU whose
 render node Qrec can't open (a container that didn't get it, permissions)
-is said so, not blamed on a missing driver. Only what the app itself needs
-blocks the window; anything else turns one feature off ("Screen capture is
-off: …"), and the rest works.
+is said so, not blamed on a missing driver. Under the VA-API device it
+lists what Qrec changed in the GPU environment when it started (GPU note,
+below). Only what the app itself needs blocks the window; anything else
+turns one feature off ("Screen capture is off: …"), and the rest works.
 
 ### On X11
 
@@ -371,7 +372,15 @@ rules every change follows.
 On machines with an NVIDIA GPU, the NVIDIA VA/CUDA drivers can hang when
 probed. Qrec pins VA-API to the configured (or first Intel/AMD) render
 node, sets `LIBVA_DRIVER_NAME` before any thread starts, keeps GES in
-software, and ships GStreamer without the `nvcodec`/`qsv` plugins.
+software, and keeps GStreamer's GPU-probing plugins (nvcodec, qsv, msdk,
+hip, vaapi and vulkan) out of its plugin scan, whichever package installed
+them.
+
+Where a distribution's packages installed them, GStreamer scans a copy of
+their plugin folder without them, a folder of links in `~/.cache/qrec`,
+and a running Qrec loads its plugins through it. If you clear `~/.cache`
+while Qrec runs, restart Qrec: until then a recording or an export can
+fail with a missing GStreamer element.
 
 ## Manual checks on niri
 
