@@ -24,7 +24,7 @@ fn main() -> ExitCode {
     platform::current();
     let args: Vec<OsString> = std::env::args_os().collect();
     // `qrec` without a command (global flags allowed) opens the GUI, which
-    // also pins EGL and Vulkan. Parsing starts no thread.
+    // also pins EGL (every command pins Vulkan). Parsing starts no thread.
     let is_gui = qrec_cli::parse_args(args.iter().cloned()).is_ok_and(|cli| cli.command.is_none());
     let inputs = GpuInputs::discover(&args, is_gui);
     gpu::prepare_gpu_env(&inputs);

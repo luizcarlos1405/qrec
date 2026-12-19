@@ -2132,10 +2132,19 @@ its size, mtime, inode or change time changed (`ConfigFile`), and
   node's vendor stays (`iHD` or `i965`, `radeonsi` or `r600`); another
   vendor's is overridden (logged; `doctor` reports it). Leave it alone only
   when an NVIDIA node is explicitly configured. When an NVIDIA device
-  exists and isn't chosen, also set `__EGL_VENDOR_LIBRARY_FILENAMES` (Mesa)
-  and `VK_DRIVER_FILES` / `VK_ICD_FILENAMES` (chosen vendor) unless the user
-  set them (GUI).
-  The Vulkan manifest they name is the chosen vendor's for this build's
+  exists and isn't chosen, also set `VK_DRIVER_FILES` / `VK_ICD_FILENAMES`
+  (chosen vendor) in every process, and `__EGL_VENDOR_LIBRARY_FILENAMES`
+  (Mesa) for the GUI, unless the user set them. The Vulkan pin reaches the
+  window, the CLI (`doctor` included) and the headless host the CLI
+  starts, and the probe children inherit it. An inherited pin that already
+  names the chosen driver in both variables (the headless host inherits
+  the CLI's) stays, noted as such ("already name the chosen GPU's Vulkan
+  driver") rather than as the user's.
+  Inside an AppImage a `VK_ICD_FILENAMES` of the user's next to sharun's
+  `VK_DRIVER_FILES` (below) goes into `VK_DRIVER_FILES` too, noted: the
+  Vulkan loader reads that one instead when both are set, so the user's
+  choice wouldn't count otherwise.
+  The Vulkan manifest the pin names is the chosen vendor's for this build's
   architecture (`gpu::find_vulkan_icd`; `intel_icd` in any directory
   before `intel_hasvk_icd`, `radeon_icd` for AMD): Mesa's
   per-architecture `<driver>_icd.<cpu>.json` by its name (Fedora installs
@@ -2164,7 +2173,9 @@ its size, mtime, inode or change time changed (`ConfigFile`), and
   module is loaded. Qrec's rule replaces them (the doctor prints the old
   value): EGL goes to the bundled Mesa whenever the chosen node is Intel's
   or AMD's, NVIDIA there or not, so neither NVIDIA's EGL nor the host's
-  Mesa loads; Vulkan follows the rule above. Values pointing elsewhere are
+  Mesa loads; Vulkan follows the rule above, in every process but a probe
+  child: sharun sets its list again when Qrec starts one from the bundle,
+  and the child exits before the rule runs. Values pointing elsewhere are
   the user's and stay. With no render node this process may open
   (`gpu::node_access`: access(2) for reading and writing, which opens no
   device, NVIDIA's included; a container without `/dev/dri`, a VM without

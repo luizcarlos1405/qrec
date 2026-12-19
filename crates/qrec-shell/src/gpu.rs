@@ -16,12 +16,15 @@
 //!    device), else `iHD`. It overrides an inherited value of another
 //!    vendor, and leaves the variable alone only when an NVIDIA node is
 //!    explicitly configured,
-//! 3. for the GUI, when an NVIDIA device exists and isn't the chosen one,
-//!    points `__EGL_VENDOR_LIBRARY_FILENAMES` at Mesa and
+//! 3. when an NVIDIA device exists and isn't the chosen one, points
 //!    `VK_DRIVER_FILES`/`VK_ICD_FILENAMES` at the chosen vendor's Vulkan
 //!    driver (its manifest for this build's architecture:
-//!    [`find_vulkan_icd`]), unless the user set them; inside an AppImage EGL
-//!    goes to the bundled Mesa whenever the chosen node is Intel's or AMD's,
+//!    [`find_vulkan_icd`]) in every process (the window, the CLI, the
+//!    headless host, and the probe children, which inherit it), and for the
+//!    GUI `__EGL_VENDOR_LIBRARY_FILENAMES` at Mesa, unless the user set
+//!    them; an inherited pin that already names that driver stays, noted;
+//!    inside an AppImage EGL goes to the bundled Mesa whenever the chosen
+//!    node is Intel's or AMD's,
 //! 4. for the GUI, sets `GDK_DISABLE=vulkan`, so GTK renders with GSK GL
 //!    (GUI H-3), unless the user set `GDK_DISABLE` or `GSK_RENDERER`: Mesa's
 //!    Vulkan loader opens every render node, NVIDIA's included, while it
@@ -33,9 +36,14 @@
 //! the graphics manifests come from the bundle first (`$APPDIR/share`), and
 //! an inherited `__EGL_VENDOR_LIBRARY_FILENAMES` or `VK_DRIVER_FILES` that
 //! points into `$APPDIR` is the bundle's, not the user's: sharun sets the
-//! Vulkan one in every start and the EGL one, NVIDIA's vendor first, when
-//! NVIDIA's kernel module is loaded. Qrec's rule then applies as if they
-//! were unset.
+//! Vulkan one in every start, a child Qrec starts included (the bundled
+//! drivers, NVIDIA's host one added), and the EGL one, NVIDIA's vendor
+//! first, when NVIDIA's kernel module is loaded. Qrec's rule then applies as
+//! if they were unset, but for one case: the Vulkan loader reads
+//! `VK_DRIVER_FILES` instead of `VK_ICD_FILENAMES` when both are set, so
+//! next to a `VK_ICD_FILENAMES` the user set, sharun's list gets the user's
+//! value. A probe child exits before the rule runs, so inside an AppImage
+//! its Vulkan list is sharun's again.
 //!
 //! The decision is pure ([`plan_gpu_env`]); applying it uses
 //! `std::env::set_var`, which is only sound while the process has a single
@@ -585,7 +593,8 @@ pub struct GpuEnvPlan {
 pub struct GpuEnvInputs<'a> {
     pub choice: Option<&'a VaChoice>,
     pub nodes: &'a [RenderNode],
-    /// The GUI renders with EGL/Vulkan; the CLI and headless hosts don't.
+    /// The window renders with EGL and GTK's renderer: those pins are its
+    /// own. Vulkan is pinned for every process.
     pub for_gui: bool,
     /// Reads an inherited environment variable.
     pub env: &'a dyn Fn(&str) -> Option<String>,
@@ -669,8 +678,9 @@ pub fn plan_gpu_env(inputs: &GpuEnvInputs<'_>) -> GpuEnvPlan {
 
     let nvidia_present = inputs.nodes.iter().any(|n| n.vendor == Some(VENDOR_NVIDIA));
     let chosen_vendor = inputs.choice.and_then(|c| c.vendor);
-    let on_intel_or_amd =
-        inputs.for_gui && matches!(chosen_vendor, Some(VENDOR_INTEL | VENDOR_AMD));
+    let intel_or_amd = matches!(chosen_vendor, Some(VENDOR_INTEL | VENDOR_AMD));
+    // EGL is the window's: the CLI and the hosts draw nothing.
+    let on_intel_or_amd = inputs.for_gui && intel_or_amd;
     // EGL away from NVIDIA's driver; inside an AppImage always to the
     // bundled Mesa, so neither NVIDIA's EGL nor the host's Mesa (NixOS's
     // /run/opengl-driver) loads among the bundled libraries.
@@ -696,24 +706,63 @@ pub fn plan_gpu_env(inputs: &GpuEnvInputs<'_>) -> GpuEnvPlan {
                 .push("Mesa's EGL vendor file wasn't found; EGL may pick the NVIDIA driver".into());
         }
     }
-    if on_intel_or_amd && nvidia_present {
-        if users(VK_DRIVER_FILES).is_some() || users(VK_ICD_FILENAMES).is_some() {
-            plan.notes.push(format!(
-                "{VK_DRIVER_FILES}/{VK_ICD_FILENAMES} are set by the user; left alone"
-            ));
-        } else if let Some(file) = &inputs.vulkan_icd {
-            for key in [VK_DRIVER_FILES, VK_ICD_FILENAMES] {
+    // Vulkan away from NVIDIA's driver in every process (the window, the
+    // CLI, the headless host; the probe children inherit it, outside an
+    // AppImage): one driver list wherever Vulkan loads. A pin that already
+    // names the chosen driver (the CLI's, which the headless host it starts
+    // inherits) stays, noted as such rather than as the user's.
+    if intel_or_amd && nvidia_present {
+        let pinned = inputs.vulkan_icd.as_deref().filter(|file| {
+            [VK_DRIVER_FILES, VK_ICD_FILENAMES]
+                .into_iter()
+                .all(|key| inherited(key).as_deref() == Some(*file))
+        });
+        match (pinned, users(VK_DRIVER_FILES), users(VK_ICD_FILENAMES)) {
+            (Some(file), ..) => plan.notes.push(format!(
+                "{VK_DRIVER_FILES} and {VK_ICD_FILENAMES} already name the chosen GPU's Vulkan \
+                 driver ({file})"
+            )),
+            // Inside an AppImage the Vulkan loader would read sharun's
+            // VK_DRIVER_FILES and ignore the user's VK_ICD_FILENAMES (the
+            // newer variable wins when both are set): the user's list goes
+            // into the one the loader reads.
+            (None, None, Some(icds)) if inherited(VK_DRIVER_FILES).is_some() => {
+                plan.notes.push(format!(
+                    "{VK_ICD_FILENAMES} is set by the user, and {VK_DRIVER_FILES}, which the \
+                     Vulkan loader reads instead of it, came with the AppImage: Qrec gives \
+                     {VK_DRIVER_FILES} the user's value"
+                ));
                 plan.changes.push(EnvChange {
-                    key: key.into(),
-                    value: file.clone(),
-                    previous: inherited(key),
+                    key: VK_DRIVER_FILES.into(),
+                    value: icds,
+                    previous: inherited(VK_DRIVER_FILES),
                 });
             }
-        } else {
-            plan.notes.push(
-                "the chosen GPU's Vulkan driver manifest wasn't found; Vulkan may pick the NVIDIA driver"
-                    .into(),
-            );
+            (None, Some(_), Some(_)) => plan.notes.push(format!(
+                "{VK_DRIVER_FILES} and {VK_ICD_FILENAMES} are set by the user; left alone"
+            )),
+            (None, Some(_), None) => plan
+                .notes
+                .push(format!("{VK_DRIVER_FILES} is set by the user; left alone")),
+            (None, None, Some(_)) => plan
+                .notes
+                .push(format!("{VK_ICD_FILENAMES} is set by the user; left alone")),
+            (None, None, None) => match &inputs.vulkan_icd {
+                Some(file) => {
+                    for key in [VK_DRIVER_FILES, VK_ICD_FILENAMES] {
+                        plan.changes.push(EnvChange {
+                            key: key.into(),
+                            value: file.clone(),
+                            previous: inherited(key),
+                        });
+                    }
+                }
+                None => plan.notes.push(
+                    "the chosen GPU's Vulkan driver manifest wasn't found; Vulkan may pick the \
+                     NVIDIA driver"
+                        .into(),
+                ),
+            },
         }
     }
 
@@ -1034,7 +1083,7 @@ pub struct GpuInputs {
     pub project_device: Option<String>,
     /// The user config's `encoder.vaapi_device`.
     pub config_device: Option<String>,
-    /// Also pin EGL and Vulkan (the GUI).
+    /// Also pin EGL and set `GDK_DISABLE` (the GUI).
     pub for_gui: bool,
     /// The AppImage's folder when Qrec runs from one ([`appimage_dir`]).
     pub appdir: Option<String>,
@@ -2268,10 +2317,19 @@ mod tests {
             node(129, Some(VENDOR_INTEL)),
         ];
         let intel = effective_va_device(None, None, &nodes).unwrap();
+        // The CLI pins Vulkan too here (NVIDIA is present): only libva's
+        // change counts.
+        let libva = |plan: &GpuEnvPlan| -> Vec<EnvChange> {
+            plan.changes
+                .iter()
+                .filter(|c| c.key == LIBVA_DRIVER_NAME)
+                .cloned()
+                .collect()
+        };
 
         let plan = plan_with(Some(&intel), &nodes, false, &[]);
         assert_eq!(
-            plan.changes,
+            libva(&plan),
             vec![EnvChange {
                 key: LIBVA_DRIVER_NAME.into(),
                 value: "iHD".into(),
@@ -2286,17 +2344,25 @@ mod tests {
             false,
             &[(LIBVA_DRIVER_NAME, "nvidia")],
         );
-        assert_eq!(plan.changes[0].previous.as_deref(), Some("nvidia"));
+        assert_eq!(libva(&plan)[0].previous.as_deref(), Some("nvidia"));
         assert!(plan.notes[0].contains("overriding inherited LIBVA_DRIVER_NAME=nvidia"));
         assert!(
-            plan_with(Some(&intel), &nodes, false, &[(LIBVA_DRIVER_NAME, "iHD")])
-                .changes
-                .is_empty()
+            libva(&plan_with(
+                Some(&intel),
+                &nodes,
+                false,
+                &[(LIBVA_DRIVER_NAME, "iHD")]
+            ))
+            .is_empty()
         );
         assert!(
-            plan_with(Some(&intel), &nodes, false, &[(LIBVA_DRIVER_NAME, "i965")])
-                .changes
-                .is_empty()
+            libva(&plan_with(
+                Some(&intel),
+                &nodes,
+                false,
+                &[(LIBVA_DRIVER_NAME, "i965")]
+            ))
+            .is_empty()
         );
 
         let amd_nodes = [node(128, Some(VENDOR_AMD))];
@@ -2448,8 +2514,13 @@ mod tests {
         assert_eq!(gdk(&plan).len(), 1);
     }
 
+    /// With an NVIDIA device next to the chosen Intel or AMD node, every
+    /// process points Vulkan at the chosen vendor's driver: the window, and
+    /// the CLI, which starts the headless host. EGL is the window's. A pin
+    /// that already names that driver (the headless host inherits the
+    /// CLI's) stays, noted; the user's own values stay too.
     #[test]
-    fn gui_pins_egl_and_vulkan_away_from_nvidia() {
+    fn every_process_pins_vulkan_away_from_nvidia_and_the_window_egl() {
         let nodes = [
             node(128, Some(VENDOR_NVIDIA)),
             node(129, Some(VENDOR_INTEL)),
@@ -2458,6 +2529,7 @@ mod tests {
         let keys = |plan: &GpuEnvPlan| -> Vec<String> {
             plan.changes.iter().map(|c| c.key.clone()).collect()
         };
+        let icd = "/run/opengl-driver/share/vulkan/icd.d/intel_icd.x86_64.json";
 
         let plan = plan_with(Some(&intel), &nodes, true, &[]);
         assert_eq!(
@@ -2471,18 +2543,70 @@ mod tests {
             ]
         );
         assert!(plan.changes[1].value.ends_with("50_mesa.json"));
-        assert!(plan.changes[3].value.ends_with("intel_icd.x86_64.json"));
-
-        // Not for the CLI; not without an NVIDIA device; never over the user's values.
         assert_eq!(
-            keys(&plan_with(Some(&intel), &nodes, false, &[])),
-            [LIBVA_DRIVER_NAME]
+            (
+                plan.changes[2].value.as_str(),
+                plan.changes[3].value.as_str()
+            ),
+            (icd, icd)
         );
+
+        // The CLI: Vulkan too, never EGL.
+        let plan = plan_with(Some(&intel), &nodes, false, &[]);
+        assert_eq!(
+            keys(&plan),
+            [LIBVA_DRIVER_NAME, VK_DRIVER_FILES, VK_ICD_FILENAMES]
+        );
+        assert!(
+            plan.changes[1..]
+                .iter()
+                .all(|c| c.value == icd && c.previous.is_none()),
+            "{plan:?}"
+        );
+        assert!(plan.notes.is_empty(), "{plan:?}");
+
+        // Not without an NVIDIA device, nor when NVIDIA is the chosen node.
         let intel_only = [node(129, Some(VENDOR_INTEL))];
         assert_eq!(
             keys(&plan_with(Some(&intel), &intel_only, true, &[])),
             [LIBVA_DRIVER_NAME, GDK_DISABLE]
         );
+        assert_eq!(
+            keys(&plan_with(Some(&intel), &intel_only, false, &[])),
+            [LIBVA_DRIVER_NAME]
+        );
+        let nvidia = effective_va_device(None, Some("/dev/dri/renderD128"), &nodes).unwrap();
+        assert!(keys(&plan_with(Some(&nvidia), &nodes, false, &[])).is_empty());
+
+        // An inherited pin that already names the driver stays, noted; the
+        // window still pins EGL.
+        let already = format!(
+            "VK_DRIVER_FILES and VK_ICD_FILENAMES already name the chosen GPU's Vulkan driver \
+             ({icd})"
+        );
+        let pin = [(VK_DRIVER_FILES, icd), (VK_ICD_FILENAMES, icd)];
+        let plan = plan_with(Some(&intel), &nodes, false, &pin);
+        assert_eq!(keys(&plan), [LIBVA_DRIVER_NAME]);
+        assert_eq!(plan.notes, [already.as_str()]);
+        let plan = plan_with(Some(&intel), &nodes, true, &pin);
+        assert_eq!(
+            keys(&plan),
+            [LIBVA_DRIVER_NAME, EGL_VENDOR_FILES, GDK_DISABLE]
+        );
+        assert_eq!(plan.notes, [already.as_str()]);
+        // The headless host the CLI starts inherits its libva driver as
+        // well: nothing to change.
+        let host = [
+            (LIBVA_DRIVER_NAME, "iHD"),
+            (VK_DRIVER_FILES, icd),
+            (VK_ICD_FILENAMES, icd),
+        ];
+        let plan = plan_with(Some(&intel), &nodes, false, &host);
+        assert!(plan.changes.is_empty(), "{plan:?}");
+        assert_eq!(plan.notes, [already.as_str()]);
+
+        // Never over the user's values: their own drivers, or the chosen one
+        // in a single variable.
         let plan = plan_with(
             Some(&intel),
             &nodes,
@@ -2494,6 +2618,26 @@ mod tests {
         );
         assert_eq!(keys(&plan), [LIBVA_DRIVER_NAME, GDK_DISABLE]);
         assert_eq!(plan.notes.len(), 2);
+        // The note names what the user set.
+        for (key, value) in [(VK_ICD_FILENAMES, "/vk.json"), (VK_DRIVER_FILES, icd)] {
+            let plan = plan_with(Some(&intel), &nodes, false, &[(key, value)]);
+            assert_eq!(keys(&plan), [LIBVA_DRIVER_NAME], "{key}");
+            assert_eq!(
+                plan.notes,
+                [format!("{key} is set by the user; left alone")],
+                "{key}"
+            );
+        }
+        let both = [
+            (VK_DRIVER_FILES, "/vk.json"),
+            (VK_ICD_FILENAMES, "/vk.json"),
+        ];
+        let plan = plan_with(Some(&intel), &nodes, false, &both);
+        assert_eq!(keys(&plan), [LIBVA_DRIVER_NAME]);
+        assert_eq!(
+            plan.notes,
+            ["VK_DRIVER_FILES and VK_ICD_FILENAMES are set by the user; left alone"]
+        );
     }
 
     #[test]
@@ -2911,11 +3055,13 @@ mod tests {
         }
     }
 
-    /// The GUI's plan from an AppImage (`appdir`) whose start (sharun) set
-    /// `env`, with the bundle's manifests and `access` to the nodes.
+    /// The window's (`for_gui`) or the CLI's plan from an AppImage
+    /// (`appdir`) whose start (sharun) set `env`, with the bundle's
+    /// manifests and `access` to the nodes.
     fn appimage_plan(
         nodes: &[RenderNode],
         access: &[NodeAccess],
+        for_gui: bool,
         vars: &[(&str, &str)],
     ) -> GpuEnvPlan {
         let env = |key: &str| {
@@ -2931,7 +3077,7 @@ mod tests {
         plan_gpu_env(&GpuEnvInputs {
             choice: choice.as_ref(),
             nodes,
-            for_gui: true,
+            for_gui,
             env: &env,
             mesa_egl_vendor: Some(format!("{APPDIR}/share/glvnd/egl_vendor.d/50_mesa.json")),
             vulkan_icd: Some(format!("{APPDIR}/share/vulkan/icd.d/intel_icd.json")),
@@ -2958,10 +3104,12 @@ mod tests {
     /// sharun's `VK_DRIVER_FILES` (the bundled drivers, NVIDIA's host one
     /// added) and, with NVIDIA's module loaded, its
     /// `__EGL_VENDOR_LIBRARY_FILENAMES` (NVIDIA's vendor first). Qrec's
-    /// rule replaces them: EGL on the bundled Mesa whenever the chosen
-    /// node is Intel's or AMD's (NVIDIA there or not), Vulkan on the
-    /// chosen vendor's bundled driver when NVIDIA is there. A user's own
-    /// values, which point elsewhere, stay.
+    /// rule replaces them: the window's EGL on the bundled Mesa whenever
+    /// the chosen node is Intel's or AMD's (NVIDIA there or not), and every
+    /// process's Vulkan on the chosen vendor's bundled driver when NVIDIA
+    /// is there. A user's own values, which point elsewhere, stay; a user's
+    /// `VK_ICD_FILENAMES` goes into sharun's `VK_DRIVER_FILES`, which the
+    /// Vulkan loader reads instead of it.
     #[test]
     fn an_appimage_replaces_its_own_gpu_values_and_keeps_the_users() {
         let keys = |plan: &GpuEnvPlan| -> Vec<(String, String, Option<String>)> {
@@ -2984,14 +3132,11 @@ mod tests {
             node(128, Some(VENDOR_INTEL)),
             node(129, Some(VENDOR_NVIDIA)),
         ];
-        let plan = appimage_plan(
-            &dev_box,
-            &opens(&dev_box, None),
-            &[
-                (EGL_VENDOR_FILES, &sharun_egl),
-                (VK_DRIVER_FILES, &sharun_vk),
-            ],
-        );
+        let sharun = [
+            (EGL_VENDOR_FILES, sharun_egl.as_str()),
+            (VK_DRIVER_FILES, sharun_vk.as_str()),
+        ];
+        let plan = appimage_plan(&dev_box, &opens(&dev_box, None), true, &sharun);
         assert_eq!(
             keys(&plan),
             [
@@ -3009,6 +3154,19 @@ mod tests {
               pins the bundled Mesa"
             ]
         );
+        // The CLI (`qrec doctor`, or one that starts the headless host)
+        // replaces sharun's Vulkan list too; EGL and GTK's renderer are the
+        // window's.
+        let plan = appimage_plan(&dev_box, &opens(&dev_box, None), false, &sharun);
+        assert_eq!(
+            keys(&plan),
+            [
+                set(LIBVA_DRIVER_NAME, "iHD".into(), None),
+                set(VK_DRIVER_FILES, anv.clone(), Some(&sharun_vk)),
+                set(VK_ICD_FILENAMES, anv.clone(), None),
+            ]
+        );
+        assert!(plan.notes.is_empty(), "{plan:?}");
 
         // Intel alone: sharun set Vulkan only; EGL still goes to the bundled
         // Mesa, never the host's, and Vulkan stays the bundle's.
@@ -3017,6 +3175,7 @@ mod tests {
         let plan = appimage_plan(
             &intel,
             &opens(&intel, None),
+            true,
             &[(VK_DRIVER_FILES, &bundled_vk)],
         );
         assert_eq!(
@@ -3029,16 +3188,20 @@ mod tests {
         );
         assert!(plan.notes.is_empty(), "{plan:?}");
 
-        // The user's own values, outside the AppImage, stay.
+        // The user's own values, outside the AppImage, stay, and count: the
+        // Vulkan loader reads VK_DRIVER_FILES instead of VK_ICD_FILENAMES
+        // when both are set, so sharun's list gives way to the user's.
+        let users_vk = "/usr/share/vulkan/icd.d/nvidia_icd.json";
         let plan = appimage_plan(
             &dev_box,
             &opens(&dev_box, None),
+            true,
             &[
                 (
                     EGL_VENDOR_FILES,
                     "/usr/share/glvnd/egl_vendor.d/10_nvidia.json",
                 ),
-                (VK_ICD_FILENAMES, "/usr/share/vulkan/icd.d/nvidia_icd.json"),
+                (VK_ICD_FILENAMES, users_vk),
                 (VK_DRIVER_FILES, &sharun_vk),
             ],
         );
@@ -3046,16 +3209,39 @@ mod tests {
             keys(&plan),
             [
                 set(LIBVA_DRIVER_NAME, "iHD".into(), None),
+                set(VK_DRIVER_FILES, users_vk.into(), Some(&sharun_vk)),
                 set(GDK_DISABLE, "vulkan".into(), None),
             ]
         );
+        let given = "VK_ICD_FILENAMES is set by the user, and VK_DRIVER_FILES, which the Vulkan \
+                     loader reads instead of it, came with the AppImage: Qrec gives \
+                     VK_DRIVER_FILES the user's value";
         assert_eq!(
             plan.notes,
             [
                 "__EGL_VENDOR_LIBRARY_FILENAMES is set by the user; left alone",
-                "VK_DRIVER_FILES/VK_ICD_FILENAMES are set by the user; left alone",
+                given,
             ]
         );
+        // The same in the CLI, with the user keeping Vulkan on Intel.
+        let users_intel = "/usr/share/vulkan/icd.d/intel_icd.x86_64.json";
+        let plan = appimage_plan(
+            &dev_box,
+            &opens(&dev_box, None),
+            false,
+            &[
+                (VK_ICD_FILENAMES, users_intel),
+                (VK_DRIVER_FILES, &sharun_vk),
+            ],
+        );
+        assert_eq!(
+            keys(&plan),
+            [
+                set(LIBVA_DRIVER_NAME, "iHD".into(), None),
+                set(VK_DRIVER_FILES, users_intel.into(), Some(&sharun_vk)),
+            ]
+        );
+        assert_eq!(plan.notes, [given]);
 
         // NVIDIA alone: no Intel or AMD node to pin to; sharun's NVIDIA-first
         // EGL stays, so NVIDIA's driver draws.
@@ -3063,21 +3249,14 @@ mod tests {
         let plan = appimage_plan(
             &nvidia,
             &opens(&nvidia, None),
+            true,
             &[(EGL_VENDOR_FILES, &sharun_egl)],
         );
         assert_eq!(keys(&plan), [set(GDK_DISABLE, "vulkan".into(), None)]);
 
         // A host qrec (no AppImage) takes the same values for the user's.
         let choice = effective_va_device(None, None, &dev_box).unwrap();
-        let plan = plan_with(
-            Some(&choice),
-            &dev_box,
-            true,
-            &[
-                (EGL_VENDOR_FILES, &sharun_egl),
-                (VK_DRIVER_FILES, &sharun_vk),
-            ],
-        );
+        let plan = plan_with(Some(&choice), &dev_box, true, &sharun);
         assert_eq!(plan.notes.len(), 2, "{plan:?}");
         assert!(plan.changes.iter().all(|c| c.key != EGL_VENDOR_FILES));
     }
@@ -3101,7 +3280,7 @@ mod tests {
             node(129, Some(VENDOR_NVIDIA)),
         ];
         let missing = opens(&container, Some("No such file or directory (os error 2)"));
-        let plan = appimage_plan(&container, &missing, &[]);
+        let plan = appimage_plan(&container, &missing, true, &[]);
         assert_eq!(gdk(&plan), ["GDK_DISABLE=gl,vulkan"]);
         assert_eq!(
             plan.notes.last().unwrap(),
@@ -3111,7 +3290,7 @@ mod tests {
              llvmpipe and its softpipe is slow"
         );
         // No node in sysfs at all.
-        let plan = appimage_plan(&[], &[], &[]);
+        let plan = appimage_plan(&[], &[], true, &[]);
         assert_eq!(gdk(&plan), ["GDK_DISABLE=gl,vulkan"]);
         assert!(
             plan.notes
@@ -3123,11 +3302,11 @@ mod tests {
         let mut one = missing.clone();
         one[0].error = None;
         assert_eq!(
-            gdk(&appimage_plan(&container, &one, &[])),
+            gdk(&appimage_plan(&container, &one, true, &[])),
             ["GDK_DISABLE=vulkan"]
         );
         // The user's renderer stays, and the note says what Qrec would set.
-        let plan = appimage_plan(&container, &missing, &[(GSK_RENDERER, "ngl")]);
+        let plan = appimage_plan(&container, &missing, true, &[(GSK_RENDERER, "ngl")]);
         assert!(gdk(&plan).is_empty(), "{plan:?}");
         assert_eq!(
             plan.notes.last().unwrap(),

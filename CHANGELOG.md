@@ -15,6 +15,16 @@
   example), the window pointed Vulkan at the 32-bit Intel or AMD driver,
   which a 64-bit program can't load. It now takes the driver for its own
   architecture.
+- Inside the AppImage, on a computer with an NVIDIA GPU next to the Intel
+  or AMD one Qrec records with, a `VK_ICD_FILENAMES` you set had no
+  effect: the AppImage sets `VK_DRIVER_FILES`, which Vulkan reads instead
+  of it, and Qrec's report called that list yours. Qrec now puts your
+  value in `VK_DRIVER_FILES` too.
+- On a computer with an NVIDIA GPU next to the Intel or AMD one Qrec
+  records with, only the window kept Vulkan on the Intel or AMD GPU's
+  driver. Every Qrec process does now, so the command line, `qrec doctor`
+  and the headless recording host don't let Vulkan load NVIDIA's driver
+  either.
 
 ## 0.2.1 (2026-11-17)
 
