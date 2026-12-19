@@ -19,8 +19,9 @@
 //! 3. for the GUI, when an NVIDIA device exists and isn't the chosen one,
 //!    points `__EGL_VENDOR_LIBRARY_FILENAMES` at Mesa and
 //!    `VK_DRIVER_FILES`/`VK_ICD_FILENAMES` at the chosen vendor's Vulkan
-//!    driver, unless the user set them; inside an AppImage EGL goes to the
-//!    bundled Mesa whenever the chosen node is Intel's or AMD's,
+//!    driver (its manifest for this build's architecture:
+//!    [`find_vulkan_icd`]), unless the user set them; inside an AppImage EGL
+//!    goes to the bundled Mesa whenever the chosen node is Intel's or AMD's,
 //! 4. for the GUI, sets `GDK_DISABLE=vulkan`, so GTK renders with GSK GL
 //!    (GUI H-3), unless the user set `GDK_DISABLE` or `GSK_RENDERER`: Mesa's
 //!    Vulkan loader opens every render node, NVIDIA's included, while it
@@ -76,7 +77,7 @@
 use std::collections::BTreeMap;
 use std::ffi::{OsStr, OsString};
 use std::fs;
-use std::io;
+use std::io::{self, Read};
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 use std::time::Duration;
@@ -590,7 +591,8 @@ pub struct GpuEnvInputs<'a> {
     pub env: &'a dyn Fn(&str) -> Option<String>,
     /// Mesa's glvnd EGL vendor file, if found.
     pub mesa_egl_vendor: Option<String>,
-    /// The chosen vendor's Vulkan driver manifest, if found.
+    /// The chosen vendor's Vulkan driver manifest for this build's
+    /// architecture ([`find_vulkan_icd`]), if found.
     pub vulkan_icd: Option<String>,
     /// The libva driver the chosen node needs ([`libva_driver_for`]: its
     /// vendor and generation, and the driver files).
@@ -853,9 +855,20 @@ pub fn find_mesa_egl_vendor(data_dirs: &[PathBuf]) -> Option<String> {
     })
 }
 
-/// `<dir>/vulkan/icd.d/<vendor manifest>` in the first dir that has one:
-/// `intel_icd*.json` (before `intel_hasvk_icd*`) or `radeon_icd*.json`.
-pub fn find_vulkan_icd(data_dirs: &[PathBuf], vendor: u16) -> Option<String> {
+/// The chosen vendor's Vulkan driver manifest for a process of `arch`
+/// (`std::env::consts::ARCH`; its `x86` is i386 to i686):
+/// `<dir>/vulkan/icd.d/intel_icd…` (in any dir before `intel_hasvk_icd…`)
+/// or `radeon_icd…`, in the first dir holding one that fits, the first by
+/// name there. Mesa's per-architecture name, `<prefix>.<cpu>.json`, fits by
+/// its cpu: Fedora installs `intel_icd.i686.json` next to
+/// `intel_icd.x86_64.json`, and the 32-bit one sorts first. A neutral
+/// `<prefix>.json` fits by its `ICD.library_arch`, else by its
+/// `ICD.library_path`: a bare name fits (the Vulkan loader finds it on this
+/// process's own library path), a path must be an ELF library of `arch`
+/// (its header's class and machine). A manifest or library that can't be
+/// read or told apart fits, as before. Other names never do
+/// (`intel_icd_debug.json`).
+pub fn find_vulkan_icd(data_dirs: &[PathBuf], vendor: u16, arch: &str) -> Option<String> {
     let prefixes: &[&str] = match vendor {
         VENDOR_INTEL => &["intel_icd", "intel_hasvk_icd"],
         VENDOR_AMD => &["radeon_icd"],
@@ -866,9 +879,137 @@ pub fn find_vulkan_icd(data_dirs: &[PathBuf], vendor: u16) -> Option<String> {
             let icd_dir = dir.join("vulkan/icd.d");
             json_files(&icd_dir)
                 .into_iter()
-                .find(|name| name.starts_with(prefix))
+                .find(|name| match manifest_cpu(name, prefix) {
+                    Some(Some(cpu)) => mesa_cpu_arch(cpu).unwrap_or(cpu) == arch,
+                    Some(None) => neutral_manifest_fits(&icd_dir.join(name), arch),
+                    None => false,
+                })
                 .map(|name| icd_dir.join(name).to_string_lossy().into_owned())
         })
+    })
+}
+
+/// The architecture in a manifest's name: `Some(None)` for `<prefix>.json`,
+/// `Some(Some(cpu))` for `<prefix>.<cpu>.json`, `None` for any other name
+/// (`intel_icd_debug.json`, or `intel_hasvk_icd.x86_64.json` under the
+/// prefix `intel_icd`).
+fn manifest_cpu<'a>(name: &'a str, prefix: &str) -> Option<Option<&'a str>> {
+    let rest = name.strip_prefix(prefix)?.strip_suffix(".json")?;
+    if rest.is_empty() {
+        return Some(None);
+    }
+    let cpu = rest.strip_prefix('.')?;
+    (!cpu.is_empty() && !cpu.contains('.')).then_some(Some(cpu))
+}
+
+/// Rust's name (`std::env::consts::ARCH`) for the Meson `host_machine.cpu()`
+/// that ends Mesa's per-architecture manifest names. `None` for a cpu this
+/// table doesn't know, which then fits only an `arch` of the same name.
+fn mesa_cpu_arch(cpu: &str) -> Option<&'static str> {
+    Some(match cpu {
+        "x86_64" | "amd64" => "x86_64",
+        "i386" | "i486" | "i586" | "i686" | "x86" => "x86",
+        "aarch64" | "arm64" => "aarch64",
+        c if c.starts_with("arm") => "arm",
+        c if c.starts_with("ppc64") || c.starts_with("powerpc64") => "powerpc64",
+        "riscv64" => "riscv64",
+        "loongarch64" => "loongarch64",
+        "s390x" => "s390x",
+        _ => return None,
+    })
+}
+
+/// The most of a manifest Qrec reads (Mesa's are about 150 bytes).
+const MAX_MANIFEST_BYTES: u64 = 64 * 1024;
+
+/// Whether a manifest with no architecture in its name is for `arch`: its
+/// `ICD.library_arch` ("32" or "64"), else its `ICD.library_path`. A bare
+/// name fits: the loader finds it on this process's own library path, so it
+/// is this architecture's. A path, absolute or relative to the manifest's
+/// dir (the loader's rule), must be an ELF library of `arch`. What can't be
+/// read or told apart fits, as before.
+fn neutral_manifest_fits(manifest: &Path, arch: &str) -> bool {
+    let icd = regular_file(manifest)
+        .and_then(|file| {
+            let mut text = String::new();
+            file.take(MAX_MANIFEST_BYTES)
+                .read_to_string(&mut text)
+                .ok()?;
+            serde_json::from_str::<serde_json::Value>(&text).ok()
+        })
+        .and_then(|json| json.get("ICD").cloned());
+    let Some(icd) = icd else { return true };
+    let field = |key: &str| icd.get(key).and_then(serde_json::Value::as_str);
+    // As the loader reads it: a value that starts with "32" or "64" (Mesa
+    // writes just that); any other says nothing.
+    let bits = field("library_arch").and_then(|value| {
+        ["32", "64"]
+            .into_iter()
+            .find(|bits| value.starts_with(bits))
+    });
+    if let (Some(bits), Some(width)) = (bits, arch_bits(arch)) {
+        return bits == width;
+    }
+    let Some(library) = field("library_path") else {
+        return true;
+    };
+    if !library.contains('/') {
+        return true;
+    }
+    // Path::join keeps an absolute path as it is; a relative one starts at
+    // the manifest's dir, as the Vulkan loader resolves it.
+    let path = manifest.parent().unwrap_or(Path::new("/")).join(library);
+    let mut head = [0u8; 20];
+    match regular_file(&path).map(|mut file| file.read_exact(&mut head)) {
+        Some(Ok(())) => elf_arch(&head).is_none_or(|found| found == arch),
+        _ => true,
+    }
+}
+
+/// `path` opened for reading when it is a regular file (symlinks followed).
+/// Checked before the open: a manifest that names a device or a FIFO must
+/// not make `main()` open a GPU or wait for a writer.
+fn regular_file(path: &Path) -> Option<fs::File> {
+    let meta = fs::metadata(path).ok()?;
+    if !meta.is_file() {
+        return None;
+    }
+    fs::File::open(path).ok()
+}
+
+/// The pointer width of a Rust `arch`, as a manifest's `library_arch` says
+/// it.
+fn arch_bits(arch: &str) -> Option<&'static str> {
+    match arch {
+        "x86_64" | "aarch64" | "powerpc64" | "riscv64" | "loongarch64" | "s390x" | "mips64"
+        | "sparc64" => Some("64"),
+        "x86" | "arm" | "powerpc" | "mips" | "riscv32" => Some("32"),
+        _ => None,
+    }
+}
+
+/// An ELF file's architecture (Rust's name) from its first 20 bytes:
+/// `EI_CLASS`, `EI_DATA` and `e_machine`. `None` when it isn't ELF or the
+/// machine isn't one of these.
+fn elf_arch(head: &[u8; 20]) -> Option<&'static str> {
+    if head[..4] != *b"\x7fELF" {
+        return None;
+    }
+    let machine = match head[5] {
+        1 => u16::from_le_bytes([head[18], head[19]]),
+        2 => u16::from_be_bytes([head[18], head[19]]),
+        _ => return None,
+    };
+    Some(match (head[4], machine) {
+        (2, 62) => "x86_64",
+        (1, 3) => "x86",
+        (2, 183) => "aarch64",
+        (1, 40) => "arm",
+        (2, 243) => "riscv64",
+        (2, 21) => "powerpc64",
+        (2, 22) => "s390x",
+        (2, 258) => "loongarch64",
+        _ => return None,
     })
 }
 
@@ -1133,7 +1274,8 @@ pub fn prepare_gpu_env(inputs: &GpuInputs) -> GpuReport {
         for_gui: inputs.for_gui,
         env: &env,
         mesa_egl_vendor: find_mesa_egl_vendor(&data_dirs),
-        vulkan_icd: chosen_vendor.and_then(|v| find_vulkan_icd(&data_dirs, v)),
+        vulkan_icd: chosen_vendor
+            .and_then(|v| find_vulkan_icd(&data_dirs, v, std::env::consts::ARCH)),
         va_driver,
         appdir,
         access: &access,
@@ -1489,7 +1631,7 @@ fn spawn_probe(
     log: Option<&Path>,
     timeout: Duration,
 ) -> Result<ProbeAnswer, String> {
-    use std::io::{Read, Seek, SeekFrom};
+    use std::io::{Seek, SeekFrom};
     use std::os::unix::process::CommandExt;
     use std::process::{Command, Stdio};
 
@@ -2379,16 +2521,16 @@ mod tests {
                 .to_string_lossy()
         );
         assert!(
-            find_vulkan_icd(&dirs, VENDOR_INTEL)
+            find_vulkan_icd(&dirs, VENDOR_INTEL, "x86_64")
                 .unwrap()
                 .ends_with("/intel_icd.x86_64.json")
         );
         assert!(
-            find_vulkan_icd(&dirs, VENDOR_AMD)
+            find_vulkan_icd(&dirs, VENDOR_AMD, "x86_64")
                 .unwrap()
                 .ends_with("/radeon_icd.x86_64.json")
         );
-        assert_eq!(find_vulkan_icd(&dirs, VENDOR_NVIDIA), None);
+        assert_eq!(find_vulkan_icd(&dirs, VENDOR_NVIDIA, "x86_64"), None);
 
         let dirs = graphics_data_dirs(Some("/a:relative:/b"), None);
         assert_eq!(
@@ -2435,7 +2577,7 @@ mod tests {
                 .to_string_lossy()
         );
         assert_eq!(
-            find_vulkan_icd(&dirs, VENDOR_INTEL).unwrap(),
+            find_vulkan_icd(&dirs, VENDOR_INTEL, "x86_64").unwrap(),
             bundle
                 .join("vulkan/icd.d/intel_icd.x86_64.json")
                 .to_string_lossy()
@@ -2445,6 +2587,263 @@ mod tests {
             graphics_data_dirs(Some(&xdg), None)[0],
             PathBuf::from("/run/opengl-driver/share")
         );
+    }
+
+    /// `<root>/<dir>/vulkan/icd.d/<name>` holding `text`.
+    fn write_manifest(root: &Path, dir: &str, name: &str, text: &str) {
+        let icd_dir = root.join(dir).join("vulkan/icd.d");
+        fs::create_dir_all(&icd_dir).unwrap();
+        fs::write(icd_dir.join(name), text).unwrap();
+    }
+
+    /// A Vulkan driver manifest as Mesa writes it, with `library_arch`
+    /// when given.
+    fn icd_json(library_path: &str, library_arch: Option<&str>) -> String {
+        let mut icd = serde_json::json!({
+            "api_version": "1.4.318",
+            "library_path": library_path,
+        });
+        if let Some(bits) = library_arch {
+            icd["library_arch"] = bits.into();
+        }
+        serde_json::json!({ "ICD": icd, "file_format_version": "1.0.1" }).to_string()
+    }
+
+    /// An ELF file's first 20 bytes: its class (1: 32-bit, 2: 64-bit),
+    /// byte order (1: little-endian, 2: big-endian) and machine.
+    fn elf_head(class: u8, data: u8, machine: u16) -> [u8; 20] {
+        let mut head = [0u8; 20];
+        head[..4].copy_from_slice(b"\x7fELF");
+        head[4] = class;
+        head[5] = data;
+        head[6] = 1; // EI_VERSION
+        let machine = match data {
+            2 => machine.to_be_bytes(),
+            _ => machine.to_le_bytes(),
+        };
+        head[18..].copy_from_slice(&machine);
+        head
+    }
+
+    /// The Vulkan pin names the manifest for this build's architecture.
+    /// Fedora installs Mesa's per-architecture manifests side by side, and
+    /// `intel_icd.i686.json` sorts first; NixOS keeps the 32-bit ones in
+    /// a dir of their own, which `XDG_DATA_DIRS` may list first; Debian,
+    /// Ubuntu and Arch install one neutral manifest that names its library
+    /// by a bare name. A neutral manifest that names a path is told apart
+    /// by its `library_arch`, else by the library's ELF header.
+    #[test]
+    fn picks_the_manifest_for_this_architecture() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path();
+        for (prefix, library) in [
+            ("intel_icd", "libvulkan_intel.so"),
+            ("intel_hasvk_icd", "libvulkan_intel_hasvk.so"),
+            ("radeon_icd", "libvulkan_radeon.so"),
+        ] {
+            for (cpu, lib, bits) in [("i686", "lib", "32"), ("x86_64", "lib64", "64")] {
+                let path = format!("/usr/{lib}/{library}");
+                let name = format!("{prefix}.{cpu}.json");
+                write_manifest(root, "fedora", &name, &icd_json(&path, Some(bits)));
+            }
+        }
+        let bare = icd_json("libvulkan_intel.so", None);
+        write_manifest(root, "debian", "intel_icd.json", &bare);
+        for (dir, name, path, bits) in [
+            (
+                "nix32",
+                "intel_icd.i686.json",
+                "/nix/store/0-mesa-i686/lib",
+                "32",
+            ),
+            (
+                "nix64",
+                "intel_icd.x86_64.json",
+                "/nix/store/0-mesa/lib",
+                "64",
+            ),
+            ("arch32", "intel_icd.json", "/opt/mesa32/lib", "32"),
+            ("arch64", "intel_icd.json", "/opt/mesa/lib", "64"),
+        ] {
+            let path = format!("{path}/libvulkan_intel.so");
+            write_manifest(root, dir, name, &icd_json(&path, Some(bits)));
+        }
+        // No library_arch: the library's header says. An absolute path to
+        // an i386 one, a relative path (from the manifest's dir) to an
+        // x86-64 one.
+        let lib32 = root.join("lib32/libvulkan_intel.so");
+        fs::create_dir_all(lib32.parent().unwrap()).unwrap();
+        fs::write(&lib32, elf_head(1, 1, 3)).unwrap();
+        let absolute = icd_json(&lib32.to_string_lossy(), None);
+        write_manifest(root, "paths32", "intel_icd.json", &absolute);
+        let lib64 = root.join("paths64/lib64/libvulkan_intel.so");
+        fs::create_dir_all(lib64.parent().unwrap()).unwrap();
+        fs::write(&lib64, elf_head(2, 1, 62)).unwrap();
+        let relative = icd_json("../../lib64/libvulkan_intel.so", None);
+        write_manifest(root, "paths64", "intel_icd.json", &relative);
+        let hasvk = icd_json("/usr/lib64/libvulkan_intel_hasvk.so", Some("64"));
+        write_manifest(root, "hasvk_only", "intel_hasvk_icd.x86_64.json", &hasvk);
+
+        let find = |dirs: &[&str], vendor: u16, arch: &str| {
+            let dirs: Vec<PathBuf> = dirs.iter().map(|dir| root.join(dir)).collect();
+            find_vulkan_icd(&dirs, vendor, arch)
+        };
+        let manifest = |dir: &str, name: &str| {
+            let path = root.join(dir).join("vulkan/icd.d").join(name);
+            Some(path.to_string_lossy().into_owned())
+        };
+
+        let fedora_64 = manifest("fedora", "intel_icd.x86_64.json");
+        assert_eq!(find(&["fedora"], VENDOR_INTEL, "x86_64"), fedora_64);
+        let fedora_32 = manifest("fedora", "intel_icd.i686.json");
+        assert_eq!(find(&["fedora"], VENDOR_INTEL, "x86"), fedora_32);
+        assert_eq!(find(&["fedora"], VENDOR_INTEL, "aarch64"), None);
+        let radeon_64 = manifest("fedora", "radeon_icd.x86_64.json");
+        assert_eq!(find(&["fedora"], VENDOR_AMD, "x86_64"), radeon_64);
+        let radeon_32 = manifest("fedora", "radeon_icd.i686.json");
+        assert_eq!(find(&["fedora"], VENDOR_AMD, "x86"), radeon_32);
+
+        for arch in ["x86_64", "x86", "aarch64"] {
+            let debian = manifest("debian", "intel_icd.json");
+            assert_eq!(find(&["debian"], VENDOR_INTEL, arch), debian, "{arch}");
+        }
+
+        // NixOS, with /run/opengl-driver-32/share listed first.
+        let nix = ["nix32", "nix64"];
+        let nix_64 = manifest("nix64", "intel_icd.x86_64.json");
+        assert_eq!(find(&nix, VENDOR_INTEL, "x86_64"), nix_64);
+        let nix_32 = manifest("nix32", "intel_icd.i686.json");
+        assert_eq!(find(&nix, VENDOR_INTEL, "x86"), nix_32);
+
+        let by_bits = ["arch32", "arch64"];
+        let bits_64 = manifest("arch64", "intel_icd.json");
+        assert_eq!(find(&by_bits, VENDOR_INTEL, "x86_64"), bits_64);
+        let bits_32 = manifest("arch32", "intel_icd.json");
+        assert_eq!(find(&by_bits, VENDOR_INTEL, "x86"), bits_32);
+
+        let by_header = ["paths32", "paths64"];
+        let header_64 = manifest("paths64", "intel_icd.json");
+        assert_eq!(find(&by_header, VENDOR_INTEL, "x86_64"), header_64);
+        let header_32 = manifest("paths32", "intel_icd.json");
+        assert_eq!(find(&by_header, VENDOR_INTEL, "x86"), header_32);
+
+        // `intel_icd` in any dir before `intel_hasvk_icd`, which still
+        // counts when it is all there is.
+        let hasvk_first = ["hasvk_only", "fedora"];
+        assert_eq!(find(&hasvk_first, VENDOR_INTEL, "x86_64"), fedora_64);
+        let hasvk_only = manifest("hasvk_only", "intel_hasvk_icd.x86_64.json");
+        assert_eq!(find(&["hasvk_only"], VENDOR_INTEL, "x86_64"), hasvk_only);
+    }
+
+    /// What can't be read or told apart still fits, as every manifest did
+    /// before: one that isn't JSON or has no `ICD`, or names a library
+    /// that is missing, isn't ELF or is for a machine `elf_arch` doesn't
+    /// know. A `library_arch` that is neither "32" nor "64" leaves it to
+    /// `library_path`, as in the loader. A name that is neither
+    /// `<prefix>.json` nor `<prefix>.<cpu>.json` never fits.
+    #[test]
+    fn a_manifest_it_cant_tell_apart_still_fits() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path();
+        let not_elf = root.join("not-elf/libvulkan_intel.so");
+        fs::create_dir_all(not_elf.parent().unwrap()).unwrap();
+        fs::write(&not_elf, "INPUT(libvulkan_intel.so.1)\n").unwrap();
+        let riscv32 = root.join("riscv32/libvulkan_intel.so");
+        fs::create_dir_all(riscv32.parent().unwrap()).unwrap();
+        fs::write(&riscv32, elf_head(1, 1, 243)).unwrap();
+        for (dir, text) in [
+            ("not-json", "not json".to_owned()),
+            ("no-icd", "{}".to_owned()),
+            ("odd-arch", icd_json("libvulkan_intel.so", Some("x86_64"))),
+            ("missing", icd_json("/nonexistent/libvulkan_intel.so", None)),
+            ("not-elf", icd_json(&not_elf.to_string_lossy(), None)),
+            ("riscv32", icd_json(&riscv32.to_string_lossy(), None)),
+        ] {
+            write_manifest(root, dir, "intel_icd.json", &text);
+            let found = find_vulkan_icd(&[root.join(dir)], VENDOR_INTEL, "x86_64");
+            let manifest = root.join(dir).join("vulkan/icd.d/intel_icd.json");
+            assert_eq!(found.as_deref(), manifest.to_str(), "{dir}");
+        }
+        write_manifest(root, "debug", "intel_icd_debug.json", "{}");
+        write_manifest(root, "debug", "intel_icd.x86_64.debug.json", "{}");
+        let found = find_vulkan_icd(&[root.join("debug")], VENDOR_INTEL, "x86_64");
+        assert_eq!(found, None);
+    }
+
+    /// A library that isn't a regular file (a FIFO here, a device alike)
+    /// is never opened: `main()` neither waits for a writer nor opens a
+    /// GPU, and the manifest fits as one it can't tell apart.
+    #[test]
+    fn never_opens_a_library_that_isnt_a_regular_file() {
+        use std::os::unix::ffi::OsStrExt;
+        use std::os::unix::fs::OpenOptionsExt;
+        let tmp = tempfile::tempdir().unwrap();
+        let fifo = tmp.path().join("libvulkan_intel.so");
+        let name = std::ffi::CString::new(fifo.as_os_str().as_bytes()).unwrap();
+        // SAFETY: a valid NUL-terminated path; mkfifo only creates the node.
+        assert_eq!(unsafe { libc::mkfifo(name.as_ptr(), 0o600) }, 0);
+        let text = icd_json(&fifo.to_string_lossy(), None);
+        write_manifest(tmp.path(), "share", "intel_icd.json", &text);
+        let dirs = vec![tmp.path().join("share")];
+        let (sender, receiver) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            let _ = sender.send(find_vulkan_icd(&dirs, VENDOR_INTEL, "x86_64"));
+        });
+        let found = receiver
+            .recv_timeout(Duration::from_secs(10))
+            .unwrap_or_else(|_| {
+                // Let the stuck lookup go (a reader waits) before failing.
+                let _ = fs::OpenOptions::new()
+                    .write(true)
+                    .custom_flags(libc::O_NONBLOCK)
+                    .open(&fifo);
+                panic!("the manifest lookup waited on a FIFO");
+            });
+        let manifest = tmp.path().join("share/vulkan/icd.d/intel_icd.json");
+        assert_eq!(found.as_deref(), manifest.to_str());
+    }
+
+    #[test]
+    fn tells_the_architecture_from_a_manifests_name() {
+        assert_eq!(manifest_cpu("intel_icd.json", "intel_icd"), Some(None));
+        assert_eq!(
+            manifest_cpu("intel_icd.x86_64.json", "intel_icd"),
+            Some(Some("x86_64"))
+        );
+        assert_eq!(manifest_cpu("intel_icd_debug.json", "intel_icd"), None);
+        assert_eq!(
+            manifest_cpu("intel_hasvk_icd.x86_64.json", "intel_icd"),
+            None
+        );
+        assert_eq!(manifest_cpu("intel_icd..json", "intel_icd"), None);
+        assert_eq!(manifest_cpu("intel_icd.x86_64.old.json", "intel_icd"), None);
+        for (cpu, arch) in [
+            ("x86_64", Some("x86_64")),
+            ("i686", Some("x86")),
+            ("i386", Some("x86")),
+            ("aarch64", Some("aarch64")),
+            ("arm64", Some("aarch64")),
+            ("armv7l", Some("arm")),
+            ("ppc64le", Some("powerpc64")),
+            ("mips64", None),
+        ] {
+            assert_eq!(mesa_cpu_arch(cpu), arch, "{cpu}");
+        }
+    }
+
+    #[test]
+    fn reads_the_architecture_from_an_elf_header() {
+        assert_eq!(elf_arch(&elf_head(2, 1, 62)), Some("x86_64"));
+        assert_eq!(elf_arch(&elf_head(1, 1, 3)), Some("x86"));
+        assert_eq!(elf_arch(&elf_head(2, 1, 183)), Some("aarch64"));
+        // Big-endian: e_machine reads in the file's byte order.
+        assert_eq!(elf_arch(&elf_head(2, 2, 22)), Some("s390x"));
+        // x32 (a 32-bit x86-64 ABI) and an unknown byte order: not told.
+        assert_eq!(elf_arch(&elf_head(1, 1, 62)), None);
+        assert_eq!(elf_arch(&elf_head(2, 3, 62)), None);
+        let mut script = [b' '; 20];
+        script[..9].copy_from_slice(b"#!/bin/sh");
+        assert_eq!(elf_arch(&script), None);
     }
 
     /// Qrec runs from an AppImage when `$APPDIR` holds its executable, as

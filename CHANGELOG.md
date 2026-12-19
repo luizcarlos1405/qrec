@@ -8,6 +8,14 @@
   (GPL-3.0-or-later), instead of the MIT license. Releases up to 0.2.1
   stay under the MIT license.
 
+### Fixed
+
+- On a computer with an NVIDIA GPU next to an Intel or AMD one, and
+  32-bit Mesa installed beside the 64-bit one (Fedora with Steam, for
+  example), the window pointed Vulkan at the 32-bit Intel or AMD driver,
+  which a 64-bit program can't load. It now takes the driver for its own
+  architecture.
+
 ## 0.2.1 (2026-11-17)
 
 A fix for the saved scenes' menu.

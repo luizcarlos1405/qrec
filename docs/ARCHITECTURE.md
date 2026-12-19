@@ -2135,6 +2135,16 @@ its size, mtime, inode or change time changed (`ConfigFile`), and
   exists and isn't chosen, also set `__EGL_VENDOR_LIBRARY_FILENAMES` (Mesa)
   and `VK_DRIVER_FILES` / `VK_ICD_FILENAMES` (chosen vendor) unless the user
   set them (GUI).
+  The Vulkan manifest they name is the chosen vendor's for this build's
+  architecture (`gpu::find_vulkan_icd`; `intel_icd` in any directory
+  before `intel_hasvk_icd`, `radeon_icd` for AMD): Mesa's
+  per-architecture `<driver>_icd.<cpu>.json` by its name (Fedora installs
+  the i686 and x86_64 ones side by side, and the 32-bit one sorts first),
+  else a neutral `<driver>_icd.json` by its `library_arch`, else by its
+  `library_path`: a bare name fits (the loader finds it on the process's
+  own library path), a path must be an ELF library of this architecture
+  (the class and machine in its header; only a regular file is opened).
+  One that can't be read or told apart fits, as before.
   The GUI also gets `GDK_DISABLE=vulkan` (GUI H-3), so GTK renders with
   GSK GL: Mesa's Vulkan loader opens every render node, NVIDIA's included,
   while it enumerates devices, even with the driver pinned *(measured,
