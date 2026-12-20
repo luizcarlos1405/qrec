@@ -4,6 +4,34 @@
 
 ### New
 
+- **A .deb for Ubuntu 26.04 and newer and Debian testing**,
+  `qrec_<version>-1_amd64.deb`, next to the AppImage:
+  `sudo apt install ./qrec_<version>-1_amd64.deb` installs Qrec with the
+  distribution's GTK, GStreamer and ffmpeg, and the Intel VA drivers,
+  `wl-clipboard` and `xdg-desktop-portal` it recommends. It is built from
+  the release's source tarball (below) in an Ubuntu 26.04 container with
+  no network, and CI installs each one with apt and tries it on Ubuntu
+  26.04, with and without what it recommends, and on Debian testing and
+  Ubuntu's newest release (`packaging/deb/README.md`).
+- **Qrec in the AUR**, for Arch Linux: `qrec` builds the latest release
+  from its source tarball on your machine, and `qrec-git` the tip of
+  main, both against Arch's GTK, GStreamer and ffmpeg. `paru -S qrec` (or
+  `yay -S qrec`) installs it, or `makepkg -si` in a clone of
+  `https://aur.archlinux.org/qrec.git`. CI builds both with makepkg and
+  tries them in Arch every week (`packaging/aur/README.md`).
+- **The source with every crate.** Each release now has
+  `qrec-<version>-vendored.tar.xz`, its source with every Rust crate Qrec
+  builds with, so that it builds with no network: `cargo build --frozen
+  --release` in its folder, with the packages README lists for a source
+  build. The .deb and the AUR's `qrec` build from it. The `.sha256` file
+  is its checksum, and `packaging/source-tarball.sh` makes the same bytes
+  again from the release's tag in the dev shell (`packaging/README.md`).
+- **Building from source on Arch, Debian testing and Ubuntu 26.04.**
+  README lists the packages that build Qrec and those it runs with (kept
+  in `packaging/distros/`), then how to build it with `cargo build` and
+  install it with `data/install.sh` under `/usr/local` or `~/.local`. CI
+  builds Qrec this way on all three every week, and runs its tests and
+  `qrec doctor` there.
 - After its first frame, the window's log says how it draws: with GL
   through EGL or GLX, OpenGL or OpenGL ES, naming the GPU and the driver,
   or with Cairo and why. Copy report on the missing-dependencies page
@@ -12,32 +40,36 @@
   PRIME output), both say so, and how to give EGL to NVIDIA's driver:
   `__EGL_VENDOR_LIBRARY_FILENAMES`, which Qrec leaves alone when you set
   it.
-- README explains how to build Qrec from source on Arch, Debian testing
-  and Ubuntu 26.04 and install it under `/usr/local` or `~/.local`: the
-  packages that build it and those it runs with (kept as lists in
-  `packaging/distros/`), then `cargo build` and `data/install.sh`. CI
-  builds Qrec this way on all three every week and runs its tests and
-  `qrec doctor` there, the doctor also with only the packages Qrec runs
-  with installed.
-- Each release now has its source with every Rust crate Qrec builds with,
-  `qrec-<version>-vendored.tar.xz`, so that it builds with no network:
-  `cargo build --frozen --release` in its folder, with the packages README
-  lists for a source build. The `.sha256` file is its checksum, and
-  `packaging/source-tarball.sh` makes the same bytes again from the
-  release's tag in the dev shell (`packaging/README.md`).
-- A .deb for Ubuntu 26.04 and newer and Debian testing,
-  `qrec_<version>-1_amd64.deb`, next to the AppImage:
-  `sudo apt install ./qrec_<version>-1_amd64.deb` installs Qrec with the
-  distribution's GTK, GStreamer and ffmpeg, and the Intel VA drivers,
-  `wl-clipboard` and `xdg-desktop-portal` it recommends.
-  `packaging/deb/build.sh` builds it from the release's source tarball in
-  an Ubuntu 26.04 container, with no network (`packaging/deb/README.md`).
-  CI installs each one with apt and tries it on Ubuntu 26.04, with and
-  without what it recommends, and on Debian testing and Ubuntu's newest
-  release (`packaging/deb/test.sh`).
 
 ### Changed
 
+- Qrec is now under the GNU General Public License, version 3 or later
+  (GPL-3.0-or-later), instead of the MIT license. Releases up to 0.2.1
+  stay under the MIT license.
+- Every package installs the GUI's fonts and the license texts the same
+  way, from the source's `data/fonts/` with `data/install.sh`, and names
+  the licenses of what it ships, the fonts' and the icons' next to Qrec's:
+  `GPL-3.0-or-later AND OFL-1.1 AND ISC AND MIT`, in the AppStream
+  metadata and in the package's own fields. The AppImage now has the
+  license texts as files, in `share/licenses/qrec` and
+  `share/licenses/qrec-fonts` as the Nix package does: it had none, and
+  the fonts' OFL texts only inside the program. The Nix package's
+  JetBrains Mono is now upstream's release build, the file the AppImage
+  has always had, instead of nixpkgs' build of the same version.
+- On a computer with an NVIDIA GPU next to an Intel or AMD one, Qrec keeps
+  the window's EGL and every Qrec process's Vulkan off NVIDIA's drivers
+  only while the NVIDIA GPU drives no screen, as a laptop's offload GPU,
+  which may sleep. The Vulkan pin now reaches the command line,
+  `qrec doctor` and the headless recording host too: only the window had
+  it, so they could let Vulkan load NVIDIA's driver. When a screen is
+  plugged into the NVIDIA GPU, or it is the GPU the computer boots on,
+  Qrec now leaves both to the system, NVIDIA's drivers included. Until
+  now the window's EGL stayed on Mesa there, which can't draw for a
+  desktop that NVIDIA renders, so the window could draw in software or
+  fail to use GL, on X11 especially. In the AppImage, the host's NVIDIA
+  EGL is then tried first. Recording still uses the Intel or AMD GPU's
+  VA-API. Qrec reads the screens from sysfs, without opening the GPU, and
+  the log and `qrec doctor` say when NVIDIA drives one.
 - On Debian and Ubuntu, `qrec doctor` now gives the `sudo apt install`
   line for more of what it finds missing: GES (libges-1.0-0), GStreamer's
   base, good and bad plugins, x264enc (gstreamer1.0-plugins-ugly),
@@ -47,36 +79,22 @@
   gst-plugins-bad-libs, which hold the plugins Qrec uses, in place of
   gst-plugins-base and gst-plugins-bad. CI checks every week that these
   packages exist on Arch, Debian testing and Ubuntu 26.04.
-- Qrec is now under the GNU General Public License, version 3 or later
-  (GPL-3.0-or-later), instead of the MIT license. Releases up to 0.2.1
-  stay under the MIT license.
-- The AppImage no longer bundles GStreamer's Vulkan plugin, which Qrec
-  doesn't use. While GStreamer listed its plugins, that plugin started
-  Vulkan, and on a computer with an NVIDIA GPU Vulkan could load NVIDIA's
-  driver.
-- The Nix package now also ignores a session's `GST_PLUGIN_PATH`, as it
-  did `GST_PLUGIN_PATH_1_0` and as the AppImage does: GStreamer scans the
-  package's own plugins only.
-- On a computer with an NVIDIA GPU next to an Intel or AMD one, Qrec keeps
-  EGL and Vulkan off NVIDIA's drivers only while the NVIDIA GPU drives no
-  screen, as a laptop's offload GPU, which may sleep. When a screen is
-  plugged into the NVIDIA GPU, or it is the GPU the computer boots on,
-  Qrec now leaves both to the system, NVIDIA's drivers included. Until
-  now the window's EGL stayed on Mesa there, which can't draw for a
-  desktop that NVIDIA renders, so the window could draw in software or
-  fail to use GL, on X11 especially. In the AppImage, the host's NVIDIA EGL
-  is then tried first. Recording still uses the Intel or AMD GPU's VA-API.
-  Qrec reads the screens from sysfs, without opening the GPU, and the log
-  and `qrec doctor` say when NVIDIA drives one.
-- The Nix package's JetBrains Mono is now upstream's release build, the
-  file the AppImage has always had, instead of nixpkgs' build of the same
-  version. Every package installs the GUI's fonts and their licenses from
-  the source's `data/fonts/` with `data/install.sh`. The AppStream metadata
-  names the licenses of the fonts and icons Qrec ships next to its own:
-  `GPL-3.0-or-later AND OFL-1.1 AND ISC AND MIT`.
 
 ### Fixed
 
+- Where GStreamer's GPU-probing plugins (nvcodec, qsv, msdk, hip, vaapi
+  and vulkan) were installed, GStreamer loaded them while it listed its
+  plugins, which could hang Qrec's start on a computer with an NVIDIA GPU.
+  Qrec uses none of them, and no package lets GStreamer load them now.
+  Where they come from the distribution's packages (the .deb, the AUR
+  packages, a build from source), Qrec points GStreamer at a copy of each
+  plugin folder without them, a folder of links in `~/.cache/qrec`, and
+  `qrec doctor` and the logs say which folders it replaced. The AppImage
+  no longer bundles the Vulkan plugin either (it left the others out
+  already): while GStreamer listed its plugins, it started Vulkan, which
+  could load NVIDIA's driver. The Nix package now also ignores a session's
+  `GST_PLUGIN_PATH`, as it did `GST_PLUGIN_PATH_1_0` and as the AppImage
+  does: GStreamer scans the package's own plugins only.
 - On a computer with an NVIDIA GPU next to an Intel or AMD one, and
   32-bit Mesa installed beside the 64-bit one (Fedora with Steam, for
   example), the window pointed Vulkan at the 32-bit Intel or AMD driver,
@@ -87,18 +105,6 @@
   effect: the AppImage sets `VK_DRIVER_FILES`, which Vulkan reads instead
   of it, and Qrec's report called that list yours. Qrec now puts your
   value in `VK_DRIVER_FILES` too.
-- On a computer with an NVIDIA GPU next to the Intel or AMD one Qrec
-  records with, only the window kept Vulkan on the Intel or AMD GPU's
-  driver. Every Qrec process does now, while the NVIDIA GPU drives no
-  screen (above), so the command line, `qrec doctor` and the headless
-  recording host don't let Vulkan load NVIDIA's driver either.
-- Where GStreamer comes from the distribution's packages (Qrec built from
-  source on Arch, Debian or Ubuntu, for example), GStreamer loaded its
-  GPU-probing plugins (nvcodec, qsv, msdk, hip, vaapi and vulkan) while it
-  listed its plugins, which could hang Qrec's start on a computer with an
-  NVIDIA GPU. Qrec uses none of them, and now points GStreamer at a copy of
-  each plugin folder without them: a folder of links in `~/.cache/qrec`.
-  `qrec doctor` and the logs say which folders it replaced.
 - `qrec doctor` didn't list what Qrec changed in the GPU environment when
   it started (the VA-API driver, Vulkan's driver list, a plugin folder's
   copy) or what it left alone because you had set it; only
@@ -113,10 +119,6 @@
   picker and a picker opened from a window, which then make their own
   settings from yours. Where a portal opens files, it starts the app in
   your session's environment, as before.
-- The AppImage carried no license texts as files: neither Qrec's own
-  license nor Lucide's, and the fonts' OFL texts only inside the program.
-  It now has them where the other packages do, in `share/licenses/qrec`
-  and `share/licenses/qrec-fonts`.
 
 ## 0.2.1 (2026-11-17)
 

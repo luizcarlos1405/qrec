@@ -78,17 +78,21 @@ these frames (docs/GUI.md G§7.2)._
 - `docs/ARCHITECTURE.md` — the engineering contract (types, protocols, rules).
 - `docs/GUI.md` — the window's plan: its architecture, work packages and tests.
 - `docs/RECORDING.md` — capture lessons from the earlier `qrec-tui`.
+- `docs/RELEASING.md` — how a release is made and its packages published.
+- `packaging/README.md` — the packages: how each is built, tested and checked in CI.
 - `design/README.md` — the designs (htmlboard boards in `design/boards/`) and the product owner's decisions.
 
 ## Supported setups
 
 Qrec needs Linux with GTK 4.22 and libadwaita 1.9 or newer, GStreamer 1.24
-or newer and ffmpeg. It runs from an AppImage, which brings all of that
-along, from the Nix flake, or built from source on Arch, Debian testing or
-Ubuntu 26.04 (below): there are no distribution packages or Flatpak yet.
-Only niri has been tested on a real session. "Expected to work" means the
-loop should (record a screen and a mic, edit, export), but nobody has tried
-it there yet.
+or newer and ffmpeg. The AppImage brings all of that along, so it runs on
+any x86_64 distribution whatever its GTK. The .deb (Ubuntu 26.04 and
+newer, Debian testing) and the AUR packages (Arch Linux) take them from the
+distribution, as a build from source on Arch, Debian testing or Ubuntu
+26.04 does, and the Nix flake from nixpkgs (Install, below). There is no
+Flatpak yet. Only niri has been tested on a real session. "Expected to
+work" means the loop should (record a screen and a mic, edit, export), but
+nobody has tried it there yet.
 
 | Desktop | Screens through | State |
 | --- | --- | --- |
@@ -132,12 +136,22 @@ turns one feature off ("Screen capture is off: …"), and the rest works.
 
 ## Install
 
-Qrec comes as an AppImage, for any distribution, and as a Nix flake. What
-changed in each release is in `CHANGELOG.md`.
+Qrec comes as:
+
+- an AppImage, one file for any x86_64 distribution;
+- a .deb for Ubuntu 26.04 and newer and Debian testing;
+- two packages in the AUR for Arch Linux, `qrec` and `qrec-git`;
+- a Nix flake;
+- its source, which builds on Arch, Debian testing and Ubuntu 26.04
+  (Build and run, below).
+
+The AppImage, the .deb and the source tarball are on each release's page.
+What changed in each release is in `CHANGELOG.md`, and how each package is
+made and tested is in `packaging/README.md`.
 
 ### The AppImage
 
-Download `Qrec-<version>-x86_64.AppImage` from the
+Download `Qrec-0.2.1-x86_64.AppImage` from the
 [latest release](https://github.com/luizcarlos1405/qrec/releases/latest).
 It's one file for x86_64 Linux, whatever the distribution's GTK (Ubuntu
 24.04, Debian 13, Fedora and Arch were tried). It bundles GTK, GStreamer,
@@ -163,6 +177,59 @@ first time; the flake below is NixOS's own way.
 `packaging/appimage/build.sh` builds the AppImage from source in docker
 (`packaging/appimage/README.md`).
 
+### The .deb, on Ubuntu and Debian
+
+On Ubuntu 26.04 and newer and Debian testing, download
+`qrec_0.2.1-1_amd64.deb` from the
+[latest release](https://github.com/luizcarlos1405/qrec/releases/latest)
+and install it with apt, which installs what it depends on:
+
+```sh
+sudo apt install ./qrec_0.2.1-1_amd64.deb
+```
+
+It is Qrec built against the distribution's GTK, libadwaita, GStreamer and
+GES, and it runs with the distribution's ffmpeg, GStreamer plugins and
+`pactl`. apt also installs what it recommends: Intel's VA-API drivers,
+`wl-clipboard` and `xdg-desktop-portal`. The desktop's ScreenCast backend
+comes with the desktop (Supported setups, above), and `qrec doctor` names
+it when it is missing. On Ubuntu, most of what it depends on is in
+universe, which Ubuntu turns on by default. Use apt (or a software center
+that installs dependencies), not `dpkg -i`, which installs none. There is
+no apt repository: to update, install the next release's .deb the same
+way. `sudo apt remove qrec` removes it and leaves your projects, settings
+and logs. Ubuntu 24.04 and Debian 13 have an older GTK: use the AppImage
+there. `packaging/deb/build.sh` builds the .deb from the release's source
+tarball in docker (`packaging/deb/README.md`).
+
+### The AUR, on Arch Linux
+
+Two packages in the Arch User Repository build Qrec on your machine
+against Arch's GTK, libadwaita, GStreamer and GES, and Qrec runs with
+Arch's ffmpeg, GStreamer plugins and `pactl`:
+
+- `qrec`, the latest release, from its source tarball (the one in "From
+  source", below);
+- `qrec-git`, the tip of `main`, from this repository's git.
+
+With an AUR helper, or with makepkg:
+
+```sh
+paru -S qrec                     # or yay -S qrec; qrec-git for main
+git clone https://aur.archlinux.org/qrec.git && cd qrec && makepkg -si
+```
+
+The build takes about 7 minutes on 3 CPUs, 4 of them for the core's tests
+(`makepkg --nocheck` skips them), and needs Arch's Rust (about 600 MiB),
+which `makepkg -s` installs. Its optional dependencies are the desktop's
+ScreenCast backend (`xdg-desktop-portal-gnome`, `-kde`, `-wlr` or
+`-hyprland`: Supported setups, above), `pipewire-pulse` for the mics and
+system audio, Intel's VA-API drivers (`intel-media-driver`, or
+`libva-intel-driver` before Broadwell; AMD's comes with Mesa) and
+`wl-clipboard`. A desktop usually has the first two, and `qrec doctor`
+names what is missing. `packaging/aur/README.md` says how the packages are
+built, tested and published.
+
 ### With Nix
 
 With Nix (flakes enabled), Qrec runs and installs straight from this
@@ -179,6 +246,18 @@ release. In a NixOS configuration that is a flake, add the input
 `inputs.qrec.packages.${pkgs.stdenv.hostPlatform.system}.default` in
 `environment.systemPackages`.
 
+On NixOS the window draws with the system's Mesa (`/run/opengl-driver`),
+which your configuration's nixpkgs builds. When that nixpkgs is newer than
+the one in Qrec's `flake.lock`, its Mesa can need a newer glibc than
+Qrec's (in December 2026, the system's Mesa 26.3.2 was built on glibc 2.44,
+and Qrec's lock had glibc 2.42). The window then can't load it and draws in
+software: the `renderer:` line of its log says Cairo, as does the
+`Renderer:` line of Copy report on the missing-dependencies page. Build
+Qrec with your system's nixpkgs instead, by adding
+`inputs.qrec.inputs.nixpkgs.follows = "nixpkgs";` to your flake; that
+nixpkgs needs what Qrec builds with (Rust 1.92, GTK 4.22, libadwaita 1.9
+and GStreamer 1.24, or newer).
+
 Nix builds Qrec itself, which takes a few minutes; GTK, GStreamer and ffmpeg
 come prebuilt from cache.nixos.org (about 1.4 GiB the first time). Outside
 NixOS, Nix-built apps usually can't load the system's GPU drivers, so expect
@@ -189,14 +268,15 @@ and the window all worked. nixGL may give it the system's OpenGL (not
 tried). The AppImage brings Mesa and its VA-API drivers, so it uses Intel
 and AMD GPUs.
 
-An AUR package and a .deb are on the way (issue #9).
-
 ## Build and run
+
+Qrec builds in the Nix dev shell, as it is developed, or with the
+distribution's packages on Arch, Debian testing or Ubuntu 26.04.
 
 ### In the Nix dev shell
 
-Everything comes from the Nix flake (GStreamer, GTK and Rust aren't
-installed system-wide):
+Everything comes from the Nix flake, nothing from the system (on the dev
+machine, GStreamer, GTK and Rust aren't installed system-wide):
 
 ```sh
 nix develop            # or: direnv allow
@@ -253,10 +333,11 @@ qrec doctor                          # checks every dependency, names what is mi
 
 - Rust from rustup works too: on Arch, leave `rust` out; on Debian and
   Ubuntu, put `build-essential` (the C linker) in place of `cargo rustc`.
-- A release's source tarball, `qrec-<version>-vendored.tar.xz` (next to
-  the AppImage), holds every crate Qrec builds with: in its folder,
+- A release's source tarball, `qrec-0.2.1-vendored.tar.xz` next to the
+  AppImage, holds every crate Qrec builds with: in its folder,
   `cargo build --frozen --release` downloads nothing, and the rest is as
-  above (`packaging/README.md`).
+  above (`packaging/README.md`). The .deb and the AUR's `qrec` build from
+  it.
 - For yourself alone, without sudo: `install -Dm755 target/release/qrec
   ~/.local/bin/qrec` and `sh data/install.sh ~/.local`. The launcher's
   entry runs `qrec` from `PATH`, so `~/.local/bin` must be on your
@@ -309,9 +390,9 @@ cargo run -- --project ~/videos/my-video    # the dev build (inside nix develop)
 QREC_CAPTURE_BACKEND=fake cargo run -- --project tmp/try   # test patterns, no devices
 ```
 
-The package also installs `share/applications/com.rsensato.qrec.desktop`
-and hicolor icons, so `nix profile install .` puts Qrec in the app
-launcher.
+The .deb, the AUR packages, the Nix package (`nix profile install .`) and
+`data/install.sh` install `share/applications/com.rsensato.qrec.desktop`
+and the hicolor icons, so an installed Qrec is in the app launcher.
 A launcher starts Qrec in `$HOME`, which isn't a project, so it shows the
 project picker (or opens the last project, with `projects.open_last`), on
 Wayland and X11 alike.
@@ -424,6 +505,10 @@ QREC_CAPTURE_BACKEND=fake qrec record start          # record test patterns, no 
 packaging/distros/check.sh ubuntu:26.04              # the source build, tested in docker (packaging/distros/)
 ```
 
+The packages' own build and test scripts (the AppImage's, the .deb's and
+the AUR's, each in docker) are listed in `packaging/README.md`, and
+`docs/RELEASING.md` is how a release is made.
+
 The window's tests are ignored by default: each `crates/qrec/tests/gui_*.rs`
 suite runs the window in a nested headless sway (`gui_x11` on a private
 Xvfb with no window manager), never on your desktop, with the fake capture
@@ -535,5 +620,14 @@ A camera that hangs mid-take is now lost after 3 s instead (SPEC §16).
 
 Qrec is free software under the GNU General Public License, version 3 or
 (at your option) any later version (`LICENSE`), © 2026 RSensato. Releases
-up to 0.2.1 were under the MIT license. The icons and fonts it ships are
-under their own licenses: see `THIRD-PARTY.md`.
+up to 0.2.1 were under the MIT license. The fonts and icons it ships are
+under their own licenses (`THIRD-PARTY.md`): the GUI's three fonts under
+the SIL Open Font License 1.1, and its Lucide icons under the ISC license,
+and MIT for those derived from Feather. So a package's license metadata
+reads `GPL-3.0-or-later AND OFL-1.1 AND ISC AND MIT`, and every package
+carries their texts (the .deb in its copyright file). The binary also
+holds the Rust crates it is built from, each under its own license, MIT or
+Apache-2.0 for most: no binary package carries their notices yet, while a
+release's source tarball holds every crate with its license texts. The AUR
+packages' recipes and scripts, in `packaging/aur/`, are under the 0BSD
+license (`packaging/aur/LICENSE`), as the AUR asks.

@@ -10,7 +10,8 @@ parts come from others, under their own licenses, and ship with every package:
 | Lucide icons (the GUI's symbolic icons) | `crates/qrec-gui/resources/icons/`, built into the binary | ISC, and MIT for the icons derived from Feather: `crates/qrec-gui/resources/icons/LICENSE-lucide.txt`, which names them; installed as `share/licenses/qrec/LICENSE-lucide.txt` |
 | Fraunces, Atkinson Hyperlegible Next and JetBrains Mono (the GUI's fonts) | `data/fonts/`, installed in `share/qrec/fonts/` | SIL Open Font License 1.1; their texts (`data/fonts/OFL-*.txt`) are installed in `share/licenses/qrec-fonts/` |
 
-`data/install.sh` installs the fonts and every license text. A package's
+`data/install.sh` installs the fonts and five license texts: Qrec's
+`LICENSE`, `LICENSE-lucide.txt` and the fonts' three `OFL-*.txt`. A package's
 license metadata therefore reads `GPL-3.0-or-later AND OFL-1.1 AND ISC AND
 MIT`: the AppStream metainfo's `project_license` and the Nix package's
 `meta.license`. The .deb keeps these texts, Qrec's among them, in
@@ -34,7 +35,10 @@ MIT or Apache-2.0 for most, and ISC, MPL-2.0, CC0-1.0, Unicode-3.0 or the
 Unlicense for a few (`cargo metadata` lists them). Those the binary needs
 on Linux are compiled into it. A release's source tarball,
 `qrec-<version>-vendored.tar.xz`, holds them all in `vendor/`, each crate
-with the license texts its package carries (`packaging/README.md`).
+with the license texts its package carries (`packaging/README.md`). No
+binary package installs these crates' notices yet, neither the AppImage,
+the Nix package, the .deb nor the AUR packages: the source tarball is the
+one place that has them.
 
 ## Font sources
 

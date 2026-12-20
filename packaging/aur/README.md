@@ -423,8 +423,10 @@ test's CPUs.
 
 ### At a release
 
-Once the release's workflow has attached the vendored tarball and its
-`.sha256` (packages.yml's release job), from main's tip:
+Once the release is published, with the vendored tarball and its
+`.sha256` that packages.yml's release job attached (a draft's files can't
+be downloaded without signing in), from main's tip (docs/RELEASING.md has
+the whole release):
 
 ```sh
 git switch main && git pull --tags

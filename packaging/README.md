@@ -1,22 +1,39 @@
 # Packaging
 
-- `appimage/`: the AppImage, built and tried in docker (its README).
-- `aur/`: the AUR's PKGBUILDs, `qrec`, which builds the release's source
-  tarball with makepkg, and `qrec-git`, which builds main's git with the
-  same recipe; `test.sh`, which builds them and tries them in docker, and
-  `publish.sh`, with which the maintainer publishes them by hand (its
-  README).
-- `deb/`: the .deb for Ubuntu 26.04 and newer and Debian testing, built in
-  docker from the source tarball and tried there with apt (its README).
-- `distros/`: the packages that build Qrec and that it runs with on Arch,
-  Debian testing and Ubuntu 26.04, which README.md quotes, and `check.sh`,
-  which builds and checks Qrec there in docker (its README).
-- `source-tarball.sh`: the source tarball with every crate vendored (below).
+Every way Qrec is built for people, with what builds it, what tries it,
+the CI job that runs both, and where its dependencies are listed. Paths
+are this folder's unless they say otherwise; each package's README says
+the rest.
 
-The Nix package is `flake.nix`'s. `.github/workflows/packages.yml` makes
-the AppImage, the .deb and the source tarball, tries both packages, and
-attaches all three to a release; `.github/workflows/distros.yml` runs
-`distros/check.sh`, and `.github/workflows/aur.yml` `aur/test.sh`.
+| Package | Built by | Tried by | In CI (workflow: job) | Its dependencies | Docs |
+| --- | --- | --- | --- | --- | --- |
+| The AppImage, `Qrec-<version>-x86_64.AppImage` | `appimage/build.sh`, in an Arch container | `appimage/test.sh`, in Ubuntu 24.04, Debian 13, Fedora and Arch containers | `packages.yml`: `appimage` | bundled: `PACKAGES` in `appimage/build.sh`, of one day of the Arch Linux Archive | `appimage/README.md` |
+| The .deb, `qrec_<version>-1_amd64.deb` | `deb/build.sh`, from the source tarball, in an Ubuntu 26.04 container | `deb/test.sh`, installed with apt in Ubuntu 26.04 (with and without its Recommends), Debian testing and Ubuntu's newest release | `packages.yml`: `deb`, and `deb-rolling`'s `deb on debian:testing` and `deb on ubuntu:rolling`, which no release waits for | `deb/debian/control`, which holds `distros/apt-run.txt` | `deb/README.md` |
+| The AUR's `qrec`, the latest release | makepkg on the user's Arch, `aur/qrec/PKGBUILD`, from the source tarball | `aur/test.sh qrec`, in archlinux:latest | `aur.yml`: `test`'s `qrec` | the PKGBUILD's `depends` and `optdepends`, which hold `distros/arch-run.txt` | `aur/README.md` |
+| The AUR's `qrec-git`, main's tip | makepkg, `aur/qrec-git/PKGBUILD`, from the repository's git | `aur/test.sh qrec-git` | `aur.yml`: `test`'s `qrec-git` | as qrec's | `aur/README.md` |
+| The Nix package | `nix build`, `flake.nix` (repository root) | `scripts/check-full`: `nix build`, and `gui_smoke`'s packaged case | none | `flake.nix`, pinned by `flake.lock` | `docs/GUI.md` G§6.4 |
+| A build from source | README.md's "From source": `cargo build`, then `data/install.sh` | `distros/check.sh`, in Arch, Debian testing and Ubuntu 26.04 containers | `distros.yml`: `check`, one job per image | `distros/{arch,apt}-{build,run}.txt`, which README.md quotes | `distros/README.md` |
+| The source tarball, `qrec-<version>-vendored.tar.xz` | `source-tarball.sh` | itself (it unpacks and checks what it made), and the builds of the .deb and qrec | `packages.yml`: `source` | `Cargo.lock`, every crate in its `vendor/` | below |
+
+`crates/qrec-gui/tests/package_data.rs` checks that the .deb's and the
+AUR packages' dependencies hold their run list, that README.md installs
+each list of `distros/` as it is, and that the PKGBUILDs' `pkgver` is
+`Cargo.toml`'s version. Every package installs what goes beside the
+binary with `data/install.sh` (the desktop entry, the AppStream metainfo,
+the icons, the GUI's fonts and the license texts); docs/ARCHITECTURE.md
+A§8.10 says what each package pins and what it drops.
+
+The scripts are what CI runs (the workflows only call them), so each runs
+here as it does there. Those that use docker run their containers at
+`nice 19` on at most 3 CPUs (`JOBS` sets another number for all but
+`appimage/test.sh`), and each keeps its files under this checkout's
+`tmp/` (`tmp/appimage`, `tmp/deb`, `tmp/aur`, `tmp/distros`,
+`tmp/source`). At a `v*` tag, `packages.yml`'s `release` job waits for
+`appimage`, `source` and `deb`, then attaches the AppImage, the .deb and
+the tarball, each with its `.sha256`, and the first two with their
+`.build.txt`, to the tag's release, a draft when the job makes it. The
+maintainer publishes the AUR packages by hand with `aur/publish.sh`,
+which no CI job runs. `docs/RELEASING.md` is the whole release procedure.
 
 ## The source tarball
 

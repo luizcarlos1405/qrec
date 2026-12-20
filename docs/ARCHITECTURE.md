@@ -2437,38 +2437,67 @@ its size, mtime, inode or change time changed (`ConfigFile`), and
   A§9.3) while the pick is for that node and GPU and its file is installed;
   each fresh detection makes the pick again or drops it. Recordings and
   `main()` keep the node's driver.
-- The Nix package and the AppImage leave the same plugins out when they
-  are built: the flake's `gstPluginsBadFiltered` links every plugin of
-  gst-plugins-bad but `gst_plugins::DENIED`'s (the pinned nixpkgs builds
-  only `nvcodec` and `qsv` of them, which hang the plugin scan on the dev
-  machine), and the AppImage's build deletes them, and gst-python, before
-  bundling (`DROP_GST_PLUGINS` in `packaging/appimage/build.sh`;
-  `tune_appdir` fails the build if one was bundled). A test
+- The packages (`packaging/README.md` lists each with its build and test
+  scripts) all hold the release binary and what `data/install.sh`
+  installs beside it: the desktop entry, the AppStream metainfo, the icons
+  (the pen's app icon, `data/icons/hicolor/`: its scalable SVG and its own
+  PNGs at 16–512 px; the REC glyph as the symbolic icon), the GUI's fonts
+  in `share/qrec/fonts` next to the `bin/` the binary runs from (where the
+  window looks for them, `<exe>/../share/qrec/fonts`; `data/fonts/`,
+  upstream's files with their sha256s, THIRD-PARTY.md) and the license
+  texts (Qrec's and Lucide's in `share/licenses/qrec/`, the fonts' OFL
+  texts in `share/licenses/qrec-fonts/`, or all five in
+  `share/licenses/<name>/` when the script is given a name). Their
+  metadata names the same licenses, `GPL-3.0-or-later AND OFL-1.1 AND ISC
+  AND MIT`. They differ in where GTK, GStreamer, ffmpeg and `pactl` come
+  from, in what they pin and in what they drop. The two that bring their
+  own GStreamer plugins, the Nix package and the AppImage, leave
+  `gst_plugins::DENIED`'s out when they are built, so the runtime copy
+  (above) has nothing to do in them; a test
   (`the_packages_leave_out_the_denied_plugins`) keeps the flake's list
-  equal to `DENIED` and the AppImage's holding it, so the runtime copy
-  (above) has nothing to do in either package and covers every other
-  install.
-- The package (`nix build`, `flake.nix`; docs/GUI.md G§6.4) is the release
-  binary wrapped by `wrapGAppsHook4`: the runtime tools (ffmpeg, `pactl`,
-  `wl-copy`, v4l-utils) on `PATH`, Adwaita's and hicolor's icon themes on
-  `XDG_DATA_DIRS`, and GStreamer's plugin path set to the package's own
-  plugins (`GST_PLUGIN_SYSTEM_PATH_1_0` replaced, not prefixed;
-  `GST_PLUGIN_PATH_1_0` unset, and `GST_PLUGIN_PATH`, which GStreamer reads
-  when that one is unset, as in the AppImage), so a session's plugin paths
-  (NixOS sets one for GNOME, with an unfiltered gst-plugins-bad) are never
-  scanned. It
-  installs, through `data/install.sh` as every package does, the desktop
-  entry, the icons (the pen's app icon, `data/icons/hicolor/`: its
-  scalable SVG and its own PNGs at 16–512 px; the REC glyph as the
-  symbolic icon), the bundled fonts next to the binary
-  (`share/qrec/fonts`, from `data/fonts/`: upstream's files with their
-  sha256s, THIRD-PARTY.md) and the license texts (Qrec's and Lucide's in
-  `share/licenses/qrec/`, the fonts' OFL texts in
-  `share/licenses/qrec-fonts/`); the build sandbox runs `qrec-core`'s
-  tests only. Every icon the window shows is the app's own,
-  a GResource symbolic SVG (the frames' Lucide icons, docs/GUI.md G§5.2);
-  Adwaita's and hicolor's themes are there for GTK's and libadwaita's own
-  widgets and the app icon.
+  equal to `DENIED` and the AppImage's holding it. Those that take the
+  distribution's plugins, the .deb, the AUR packages and a source build,
+  drop nothing: the runtime copy keeps the probers out of every scan.
+- The Nix package (`nix build`, `flake.nix`; docs/GUI.md G§6.4) is the
+  release binary wrapped by `wrapGAppsHook4`: the runtime tools (ffmpeg,
+  `pactl`, `wl-copy`, v4l-utils) on `PATH`, Adwaita's and hicolor's icon
+  themes on `XDG_DATA_DIRS`, and GStreamer's plugin path set to the
+  package's own plugins (`GST_PLUGIN_SYSTEM_PATH_1_0` replaced, not
+  prefixed; `GST_PLUGIN_PATH_1_0` unset, and `GST_PLUGIN_PATH`, which
+  GStreamer reads when that one is unset, as in the AppImage), so a
+  session's plugin paths (NixOS sets one for GNOME, with an unfiltered
+  gst-plugins-bad) are never scanned. Pins: everything, nixpkgs in
+  `flake.lock` and the crates in `Cargo.lock`. Drops: the flake's
+  `gstPluginsBadFiltered` links every plugin of gst-plugins-bad but
+  `DENIED`'s (the pinned nixpkgs builds only `nvcodec` and `qsv` of them,
+  which hang the plugin scan on the dev machine). `data/install.sh`
+  installs into `$out`, with the default license folders. The build
+  sandbox runs `qrec-core`'s tests only; `scripts/check-full` builds the
+  package and runs gui_smoke's packaged case on it. Every icon the window
+  shows is the app's own, a GResource symbolic SVG (the frames' Lucide
+  icons, docs/GUI.md G§5.2); Adwaita's and hicolor's themes are there for
+  GTK's and libadwaita's own widgets and the app icon.
+- The AppImage (`packaging/appimage/build.sh`, in docker;
+  packaging/appimage/README.md) is the release binary, built with `cargo
+  build --release --locked` in an Arch container, with what quick-sharun
+  bundles of that container's packages: glibc, GTK, libadwaita, GStreamer
+  and its plugins, GES, ffmpeg, `pactl`, `wl-copy`, Mesa and the VA-API
+  drivers. From the host it takes the kernel, the session and NVIDIA's
+  driver. Its `.env` points GStreamer at the bundled plugins alone
+  (`GST_PLUGIN_SYSTEM_PATH_1_0` and `GST_PLUGIN_SYSTEM_PATH` set;
+  `GST_PLUGIN_PATH`, `GST_PLUGIN_PATH_1_0` and `GST_PLUGIN_SCANNER_1_0`
+  unset), and Qrec's startup replaces sharun's graphics variables (above).
+  Pins: the base image's digest, one day of the Arch Linux Archive (Arch's
+  Rust included), the crates in `Cargo.lock`, and quick-sharun, the tools
+  it fetches and the AppImage's runtime by their sha256s; pkgforge-dev's
+  debloated Mesa and glycin-ng, a rolling release, are the one input it
+  can't pin (the build records their sums).
+  Drops: `DENIED`'s plugins and gst-python, deleted before bundling
+  (`DROP_GST_PLUGINS` in `packaging/appimage/build.sh`; `tune_appdir` fails
+  the build if one was bundled). `data/install.sh` installs into the
+  container's `/usr`, from which the build copies the fonts and both
+  license folders into the AppDir. Its build runs no tests;
+  `packaging/appimage/test.sh` tries it in four distributions' containers.
 - The .deb (`packaging/deb/`) is for Ubuntu 26.04 and newer and Debian
   testing: the release binary at `/usr/bin/qrec`, with no wrapper, and the
   distribution's GTK, libadwaita, GStreamer, GES, ffmpeg and `pactl`.
@@ -2481,14 +2510,17 @@ its size, mtime, inode or change time changed (`ConfigFile`), and
   `va-driver-all` (Intel's VA drivers, which `gpu::VaDrivers` finds in
   Debian's multiarch folder). Together they hold the apt run list of
   README's source build (`packaging/distros/apt-run.txt`; a test and the
-  build check it). `data/install.sh` installs the desktop entry, the
-  icons, the metainfo and the fonts (`/usr/share/qrec/fonts`, next to
+  build check it). Pins: the crates (the tarball's `vendor/`) and the
+  build image's digest; the Build-Depends, rustc among them, are Ubuntu
+  26.04's of the day the builder image is made. Drops nothing: the
+  distribution's gstreamer1.0-plugins-bad ships `hip`, `nvcodec` and
+  `qsv`, with `vulkan` on Ubuntu and `msdk` on Debian, which the runtime
+  copy keeps out of every scan, as `packaging/deb/test.sh` checks on the
+  installed package (A§11). `data/install.sh` installs the desktop entry,
+  the icons, the metainfo and the fonts (`/usr/share/qrec/fonts`, next to
   `/usr/bin`); the build removes the license texts it installs, which
-  `/usr/share/doc/qrec/copyright`, Debian's place for them, holds. Nothing
-  in the package filters the distribution's gstreamer1.0-plugins-bad,
-  which ships `hip`, `nvcodec` and `qsv`, with `vulkan` on Ubuntu and
-  `msdk` on Debian: the runtime copy (above) keeps them out of every scan,
-  which `packaging/deb/test.sh` checks on the installed package (A§11).
+  `/usr/share/doc/qrec/copyright`, Debian's place for them, holds. The
+  build runs `qrec-core`'s tests.
 - The AUR's `qrec` (`packaging/aur/`) is built by makepkg on the user's
   Arch from the release's vendored source tarball (`cargo build --frozen`,
   offline; the lints the workspace denies capped to warnings for Arch's
@@ -2498,17 +2530,29 @@ its size, mtime, inode or change time changed (`ConfigFile`), and
   source build (`packaging/distros/arch-run.txt`) but `wl-clipboard`, an
   optdepend with the portal backends, `pipewire-pulse` and the VA drivers,
   and the linked libraries namcap finds; a test checks them against the
-  list. `data/install.sh` installs the desktop entry, the icons, the
+  list. Pins: the crates (the tarball's `vendor/`); the rest is the user's
+  Arch when makepkg runs. Drops nothing: what pacman installs with it
+  holds `nvcodec` and `vulkan`, which the runtime copy keeps out of every
+  scan, as `packaging/aur/test.sh` checks on the installed package
+  (A§11). `data/install.sh` installs the desktop entry, the icons, the
   metainfo, the fonts (`/usr/share/qrec/fonts`) and every license text in
-  `/usr/share/licenses/qrec`, where Arch keeps a package's. What pacman
-  installs with it holds `nvcodec` and `vulkan`, which the runtime copy
-  keeps out of every scan, as `packaging/aur/test.sh` checks on the
-  installed package (A§11). The AUR's `qrec-git` is the same recipe on
-  main's tip, from the repository's git: its crates fetched in prepare(),
-  its pkgver `git describe`'s, its license texts in
-  `/usr/share/licenses/qrec-git`; it provides `qrec` and conflicts with it.
-  The maintainer publishes both by hand with `packaging/aur/publish.sh`,
-  which tests the exact files first and never runs in CI.
+  `/usr/share/licenses/qrec`, where Arch keeps a package's. The AUR's
+  `qrec-git` is the same recipe on main's tip, from the repository's git:
+  its crates fetched in prepare(), its pkgver `git describe`'s, its
+  license texts in `/usr/share/licenses/qrec-git`; it provides `qrec` and
+  conflicts with it. The maintainer publishes both by hand with
+  `packaging/aur/publish.sh`, which tests the exact files first and never
+  runs in CI (docs/RELEASING.md).
+- A source build (README's "From source on Arch, Debian testing or Ubuntu
+  26.04") is `cargo build --release --locked` against the distribution's
+  packages of `packaging/distros/`, the binary installed in a prefix's
+  `bin/` by hand and `data/install.sh` run on the same prefix: no wrapper,
+  and the distribution's GTK, libadwaita, GStreamer, GES, ffmpeg and
+  `pactl`. Pins: the crates (`Cargo.lock`; a release's vendored tarball
+  builds `--frozen` from its `vendor/`). Drops nothing: the runtime copy
+  keeps the distribution's probers out of every scan.
+  `packaging/distros/check.sh` builds and checks it on Arch, Debian
+  testing and Ubuntu 26.04 (A§11).
 
 ### A§8.11 Capture engine
 
