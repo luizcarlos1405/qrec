@@ -74,8 +74,9 @@ Qrec is now under the GPL.
 - Qrec is now under the GNU General Public License, version 3 or later
   (GPL-3.0-or-later), instead of the MIT license. Releases up to 0.2.1
   stay under the MIT license.
-- Every package installs the GUI's fonts and the license texts the same
-  way, from the source's `data/fonts/` with `data/install.sh`, and names
+- Every package installs the GUI's fonts the same way, from the source's
+  `data/fonts/` with `data/install.sh`, carries the license texts (the
+  .deb in its copyright file, `/usr/share/doc/qrec/copyright`), and names
   the licenses of what it ships, the fonts' and the icons' next to Qrec's:
   `GPL-3.0-or-later AND OFL-1.1 AND ISC AND MIT`, in the AppStream
   metadata and in the package's own fields. The AppImage now has the
