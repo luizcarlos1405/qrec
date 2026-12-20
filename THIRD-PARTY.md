@@ -1,6 +1,8 @@
 # Third-party notices
 
-Qrec's own code is under the GNU GPL, version 3 or later (`LICENSE`). These
+Qrec's own code is under the GNU GPL, version 3 or later (`LICENSE`), but
+for the AUR packages' recipes and scripts in `packaging/aur/`, which are
+under the 0BSD license (`packaging/aur/LICENSE`), as the AUR asks. These
 parts come from others, under their own licenses, and ship with every package:
 
 | What | Where | License |
@@ -13,7 +15,9 @@ license metadata therefore reads `GPL-3.0-or-later AND OFL-1.1 AND ISC AND
 MIT`: the AppStream metainfo's `project_license` and the Nix package's
 `meta.license`. The .deb keeps these texts, Qrec's among them, in
 `/usr/share/doc/qrec/copyright` instead of `share/licenses`, as Debian does
-(`packaging/deb/debian/copyright`, where MIT is called Expat).
+(`packaging/deb/debian/copyright`, where MIT is called Expat), and the AUR
+package all five in `/usr/share/licenses/qrec/`, where Arch keeps a
+package's; its PKGBUILD's `license` array names the same four.
 
 Qrec links GTK 4, libadwaita, GStreamer, GES, GLib and their dependencies,
 which are under the LGPL-2.1-or-later or similar licenses, and it runs

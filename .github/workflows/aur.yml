@@ -1,0 +1,107 @@
+# Builds the AUR packages of packaging/aur/ with makepkg in today's
+# archlinux:latest, from this commit's vendored source tarball, runs namcap
+# on each PKGBUILD and package, installs the package in a fresh container
+# and tries it (packaging/aur/test.sh; packaging/aur/README.md). Arch
+# changes every day, so it also runs every Monday. It only tests: the
+# maintainer publishes to the AUR by hand, so it has no secret and no
+# environment, and no release waits for it.
+name: AUR
+
+on:
+  push:
+    branches: [main, distribution-work]
+    paths:
+      # The PKGBUILDs and the script, and what it builds them from: the
+      # tarball's script and the source it packs.
+      - "packaging/aur/**"
+      - "packaging/source-tarball.sh"
+      - "data/**"
+      - "crates/**"
+      - "Cargo.toml"
+      - "Cargo.lock"
+      # The lists the depends follow (namcap's expected warnings read the
+      # run list), and the scripts whose steps test.sh runs: check.sh's
+      # doctor and registries, the .deb test's take, export and window.
+      - "packaging/distros/arch-*.txt"
+      - "packaging/distros/check.sh"
+      - "packaging/deb/test.sh"
+      # LICENSE, without which data/install.sh stops in package(), and
+      # the tarball's cargo, GNU tar and xz: the flake's nixpkgs.
+      - "LICENSE"
+      - "flake.lock"
+      - ".github/workflows/aur.yml"
+  pull_request:
+    # push's paths.
+    paths:
+      - "packaging/aur/**"
+      - "packaging/source-tarball.sh"
+      - "data/**"
+      - "crates/**"
+      - "Cargo.toml"
+      - "Cargo.lock"
+      - "packaging/distros/arch-*.txt"
+      - "packaging/distros/check.sh"
+      - "packaging/deb/test.sh"
+      - "LICENSE"
+      - "flake.lock"
+      - ".github/workflows/aur.yml"
+  schedule:
+    - cron: "37 5 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: aur-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    name: ${{ matrix.package }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        package: [qrec]
+    env:
+      JOBS: 4
+      QREC_AUR_DIR: ${{ github.workspace }}/tmp/aur
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          # Nix reads the checkout as a flake (--inputs-from .), and a
+          # shallow one it refuses.
+          fetch-depth: 0
+      - uses: cachix/install-nix-action@v31
+        with:
+          # Nix fetches the pinned nixpkgs through GitHub's API, whose limit
+          # for anonymous calls the runners' shared addresses can reach.
+          github_access_token: ${{ github.token }}
+
+      # The tarball is made with the flake's cargo, GNU tar and xz, as the
+      # release's is (packaging/source-tarball.sh).
+      - name: Build and try ${{ matrix.package }} in archlinux:latest
+        run: |
+          nix shell --inputs-from . nixpkgs#cargo nixpkgs#gnutar nixpkgs#xz \
+            --command packaging/aur/test.sh "$PACKAGE"
+        env:
+          PACKAGE: ${{ matrix.package }}
+
+      - name: Summary
+        if: always()
+        env:
+          SUMMARY: tmp/aur/${{ matrix.package }}/out/summary.txt
+        run: |
+          if [ -f "$SUMMARY" ]; then
+            { echo '```'; cat "$SUMMARY"; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+          fi
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: qrec-aur-${{ matrix.package }}
+          path: tmp/aur/${{ matrix.package }}/out/
+          # The .SRCINFO, which upload-artifact leaves out otherwise.
+          include-hidden-files: true
+          if-no-files-found: ignore

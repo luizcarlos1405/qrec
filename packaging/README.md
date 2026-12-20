@@ -1,6 +1,9 @@
 # Packaging
 
 - `appimage/`: the AppImage, built and tried in docker (its README).
+- `aur/`: the AUR's `qrec` PKGBUILD, which builds the release's source
+  tarball with makepkg, and `test.sh`, which builds it and tries it in
+  docker (its README).
 - `deb/`: the .deb for Ubuntu 26.04 and newer and Debian testing, built in
   docker from the source tarball and tried there with apt (its README).
 - `distros/`: the packages that build Qrec and that it runs with on Arch,
@@ -11,13 +14,13 @@
 The Nix package is `flake.nix`'s. `.github/workflows/packages.yml` makes
 the AppImage, the .deb and the source tarball, tries both packages, and
 attaches all three to a release; `.github/workflows/distros.yml` runs
-`distros/check.sh`.
+`distros/check.sh`, and `.github/workflows/aur.yml` `aur/test.sh`.
 
 ## The source tarball
 
 Each release has `qrec-<version>-vendored.tar.xz` and its `.sha256`: the
 tag's source with every Rust crate Qrec builds with, so that it builds
-with no network:
+with no network, as the .deb and the AUR package do:
 
 ```sh
 sha256sum -c qrec-0.3.0-vendored.tar.xz.sha256

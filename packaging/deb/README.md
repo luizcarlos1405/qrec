@@ -302,9 +302,11 @@ It gives each file of the tarball its license: Qrec's,
 `GPL-3.0-or-later`, with a pointer to `/usr/share/common-licenses/GPL-3`;
 the fonts' `OFL-1.1`, with each font's copyright line; Lucide's `ISC and
 Expat` (Debian's name for MIT) for the GUI's icons but the two that are
-Qrec's own art; and, for `vendor/`, the crates' own licenses, which it
-names without reproducing them (THIRD-PARTY.md). `package_data` checks it
-against the repository's texts.
+Qrec's own art; `0BSD` for `packaging/aur/`, the AUR packages' recipes
+and scripts, with its `LICENSE`'s copyright line; and, for `vendor/`, the
+crates' own licenses, which it names without reproducing them
+(THIRD-PARTY.md). `package_data` checks it against the repository's
+texts.
 
 ## Maintainer
 

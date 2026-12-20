@@ -40,6 +40,12 @@ Copyright: 2020 The JetBrains Mono Project Authors (https://github.com/JetBrains
 License: OFL-1.1
 Comment: Installed as /usr/share/qrec/fonts/JetBrainsMono[wght].ttf.
 
+Files: packaging/aur/*
+Copyright: 2026 Luiz de Oliveira
+License: 0BSD
+Comment: The AUR packages' recipes and the scripts that test and publish
+ them, under the 0BSD license as the AUR asks (packaging/aur/LICENSE).
+
 Files: vendor/*
 Copyright: The authors of each crate, as its Cargo.toml and license texts name them
 License: vendored-crates
@@ -182,6 +188,18 @@ License: OFL-1.1
  DAMAGES, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING
  FROM, OUT OF THE USE OR INABILITY TO USE THE FONT SOFTWARE OR FROM
  OTHER DEALINGS IN THE FONT SOFTWARE.
+
+License: 0BSD
+ Permission to use, copy, modify, and/or distribute this software for any
+ purpose with or without fee is hereby granted.
+ .
+ THE SOFTWARE IS PROVIDED "AS IS" AND THE AUTHOR DISCLAIMS ALL WARRANTIES WITH
+ REGARD TO THIS SOFTWARE INCLUDING ALL IMPLIED WARRANTIES OF MERCHANTABILITY
+ AND FITNESS. IN NO EVENT SHALL THE AUTHOR BE LIABLE FOR ANY SPECIAL, DIRECT,
+ INDIRECT, OR CONSEQUENTIAL DAMAGES OR ANY DAMAGES WHATSOEVER RESULTING FROM
+ LOSS OF USE, DATA OR PROFITS, WHETHER IN AN ACTION OF CONTRACT, NEGLIGENCE OR
+ OTHER TORTIOUS ACTION, ARISING OUT OF OR IN CONNECTION WITH THE USE OR
+ PERFORMANCE OF THIS SOFTWARE.
 
 License: vendored-crates
  Each crate in vendor/ is under the license its Cargo.toml names: MIT or

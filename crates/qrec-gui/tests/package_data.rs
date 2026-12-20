@@ -15,7 +15,11 @@
 //! the doctor tells those distributions to install is in their run lists.
 //! The .deb (`packaging/deb/debian`) asks for the apt run list's packages
 //! and builds with the apt build list's, and its DEP-5 copyright file gives
-//! each file the license the metadata names, with the repository's texts.
+//! each file the license the metadata names (packaging/aur/'s 0BSD), with
+//! the repository's texts.
+//! The AUR's `qrec` (`packaging/aur/qrec/PKGBUILD`) builds the release's
+//! vendored source tarball at the workspace's version, asks for the Arch
+//! run list's packages and builds with the Arch build list's.
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -805,6 +809,29 @@ fn dep5_name(spdx: &str) -> &str {
 /// each crate's own, which it names without reproducing (THIRD-PARTY.md).
 const VENDORED_CRATES: &str = "vendored-crates";
 
+/// The license of packaging/aur/, the AUR packages' recipes and the scripts
+/// that test and publish them, as the AUR asks: packaging/aur/LICENSE is its
+/// text, with their copyright line.
+const AUR_LICENSE: &str = "0BSD";
+
+/// The files under `dir`, each as a path from it, sorted.
+fn files_under(dir: &Path) -> Vec<String> {
+    let mut files = Vec::new();
+    for name in names(dir) {
+        let path = dir.join(&name);
+        if path.is_dir() {
+            files.extend(
+                files_under(&path)
+                    .into_iter()
+                    .map(|file| format!("{name}/{file}")),
+            );
+        } else {
+            files.push(name);
+        }
+    }
+    files
+}
+
 /// The GUI's icons that are Qrec's own art, not Lucide's
 /// (LICENSE-lucide.txt names them).
 const QREC_ICONS: [&str; 2] = ["qrec-record-symbolic.svg", "qrec-stop-symbolic.svg"];
@@ -839,10 +866,10 @@ fn copyright_of<'a>(files: &[&'a Vec<Field>], file: &str) -> &'a [Field] {
 /// tarball the .deb is built from the license [`LICENSES`] says, in DEP-5's
 /// names: Qrec's for its code and its art, the OFL for each font and its
 /// OFL text, with that text's copyright line, Lucide's ISC and Expat for
-/// the GUI's icons but Qrec's own, and the crates' own for vendor/.
-/// Every name used has one text, from the repository's own: the GPL's
-/// notice pointing at Debian's copy, Lucide's ISC and MIT texts, the fonts'
-/// OFL.
+/// the GUI's icons but Qrec's own, 0BSD for packaging/aur/ ([`AUR_LICENSE`])
+/// and the crates' own for vendor/. Every name used has one text, from the
+/// repository's own: the GPL's notice pointing at Debian's copy, Lucide's
+/// ISC and MIT texts, the fonts' OFL, packaging/aur/LICENSE's 0BSD.
 #[test]
 fn the_debs_copyright_names_the_licenses() {
     let path = deb_file("copyright");
@@ -908,6 +935,25 @@ fn the_debs_copyright_names_the_licenses() {
             }
         }
     }
+    // packaging/aur/: 0BSD, with the copyright line of its LICENSE, which
+    // the AUR's copies carry.
+    let aur = repo().join("packaging/aur");
+    let aur_license = fs::read_to_string(aur.join("LICENSE")).expect("packaging/aur/LICENSE");
+    let first = aur_license.lines().next().unwrap_or_default();
+    let aur_holder = first.strip_prefix("Copyright (C) ").unwrap_or(first);
+    let aur_files = files_under(&aur);
+    assert!(
+        aur_files.iter().any(|file| file == "qrec/PKGBUILD"),
+        "packaging/aur: {aur_files:?}"
+    );
+    for file in aur_files {
+        let file = format!("packaging/aur/{file}");
+        let found = copyright_of(&files, &file);
+        assert_eq!(license_of(found), AUR_LICENSE, "{file}");
+        let copyright = field(found, "Copyright").expect("Copyright");
+        assert_eq!(copyright.lines(), [aur_holder], "{file}");
+    }
+
     // vendor/: the crates the tarball adds, each under its own license.
     let crate_file = "vendor/libc-0.2.0/src/lib.rs";
     assert_eq!(license(crate_file), VENDORED_CRATES, "{crate_file}");
@@ -923,7 +969,7 @@ fn the_debs_copyright_names_the_licenses() {
     let mut wanted: Vec<&str> = LICENSES
         .iter()
         .map(|(spdx, _)| dep5_name(spdx))
-        .chain([VENDORED_CRATES])
+        .chain([AUR_LICENSE, VENDORED_CRATES])
         .collect();
     wanted.sort_unstable();
     assert_eq!(used, wanted, "the licenses debian/copyright uses");
@@ -974,8 +1020,328 @@ fn the_debs_copyright_names_the_licenses() {
             path.display()
         );
     }
+    let zero_bsd: Vec<String> = aur_license
+        .lines()
+        .skip_while(|line| !line.starts_with("Permission to use"))
+        .map(|line| line.trim_end().to_owned())
+        .collect();
+    assert!(zero_bsd.len() > 5, "packaging/aur/LICENSE: no 0BSD text");
+    assert_eq!(
+        text(AUR_LICENSE),
+        zero_bsd,
+        "the 0BSD text isn't packaging/aur/LICENSE's"
+    );
     assert!(
         !text(VENDORED_CRATES).is_empty(),
         "debian/copyright: the vendored crates' text"
     );
+}
+
+/// The AUR package `name`'s recipe, `packaging/aur/<name>/PKGBUILD`
+/// (packaging/aur/README.md).
+fn pkgbuild(name: &str) -> String {
+    let path = repo().join("packaging/aur").join(name).join("PKGBUILD");
+    fs::read_to_string(&path).unwrap_or_else(|e| panic!("{}: {e}", path.display()))
+}
+
+/// The words of the shell value `text` starts with, as bash reads them:
+/// quotes (`'…'`, `"…"`) taken off and nothing expanded (`$pkgver` stays
+/// as written), `#` at a word's start commenting out the rest of its line.
+/// An array, `(` first, runs to its `)`; any other value to its line's end.
+fn shell_value(text: &str) -> Vec<String> {
+    let (array, text) = match text.strip_prefix('(') {
+        Some(rest) => (true, rest),
+        None => (false, text),
+    };
+    let mut words = Vec::new();
+    let mut word: Option<String> = None;
+    let mut chars = text.chars();
+    while let Some(c) = chars.next() {
+        match c {
+            '\'' | '"' => {
+                let word = word.get_or_insert_default();
+                loop {
+                    match chars.next() {
+                        Some(end) if end == c => break,
+                        Some('\\') if c == '"' => word.extend(chars.next()),
+                        Some(other) => word.push(other),
+                        None => panic!("a {c} without its end: {text}"),
+                    }
+                }
+            }
+            '#' if word.is_none() => {
+                chars.by_ref().find(|&c| c == '\n');
+                if !array {
+                    break;
+                }
+            }
+            ')' if array => {
+                words.extend(word);
+                return words;
+            }
+            '\n' if !array => break,
+            c if c.is_whitespace() => words.extend(word.take()),
+            c => word.get_or_insert_default().push(c),
+        }
+    }
+    assert!(!array, "an array without its ): {text}");
+    words.extend(word);
+    words
+}
+
+/// The words a PKGBUILD assigns `name` ([`shell_value`]): it does so once,
+/// at the start of a line (`name=…`).
+fn pkgbuild_value(text: &str, name: &str) -> Vec<String> {
+    let assignment = format!("\n{name}=");
+    let starts: Vec<usize> = text
+        .match_indices(&assignment)
+        .map(|(at, _)| at + assignment.len())
+        .collect();
+    let [start] = starts.as_slice() else {
+        panic!(
+            "the PKGBUILD assigns {name} {} times, not once",
+            starts.len()
+        );
+    };
+    shell_value(&text[*start..])
+}
+
+/// The one word a PKGBUILD assigns `name`.
+fn pkgbuild_word(text: &str, name: &str) -> String {
+    let value = pkgbuild_value(text, name);
+    let [word] = value.as_slice() else {
+        panic!("the PKGBUILD's {name}: one word, not {value:?}");
+    };
+    word.clone()
+}
+
+/// A PKGBUILD function's commands: the lines between `name() {` and the `}`
+/// that starts a line, trimmed, but blank lines and comments.
+fn pkgbuild_function(text: &str, name: &str) -> Vec<String> {
+    let start = format!("\n{name}() {{\n");
+    let (_, body) = text
+        .split_once(&start)
+        .unwrap_or_else(|| panic!("the PKGBUILD has no {name}()"));
+    let (body, _) = body
+        .split_once("\n}\n")
+        .unwrap_or_else(|| panic!("the PKGBUILD's {name}() has no }}"));
+    body.lines()
+        .map(str::trim)
+        .filter(|line| !line.is_empty() && !line.starts_with('#'))
+        .map(str::to_owned)
+        .collect()
+}
+
+/// The workspace's `key = "value"` (Cargo.toml's `[workspace.package]`).
+fn workspace_value(key: &str) -> String {
+    let cargo = fs::read_to_string(repo().join("Cargo.toml")).expect("the workspace manifest");
+    let prefix = format!("{key} = \"");
+    let found: Vec<&str> = cargo
+        .lines()
+        .filter_map(|line| line.strip_prefix(&prefix)?.strip_suffix('"'))
+        .collect();
+    let [value] = found.as_slice() else {
+        panic!("Cargo.toml: one {key}, not {found:?}");
+    };
+    (*value).to_owned()
+}
+
+/// The AUR's `qrec` (packaging/aur/README.md) builds the release. Its
+/// pkgver is the workspace's version, which the release commit sets, and
+/// its pkgrel 1: the AUR's copy has its own. Its one source is the vendored
+/// tarball the release attaches (packaging/source-tarball.sh), under a
+/// local name that has the pkgrel, so that a tarball attached again under
+/// the same name is never a stale cached file; it downloads no fonts, which
+/// the tarball has. The tarball's sum is the PKGBUILD's one `'SKIP'`, which
+/// the AUR's copy, and packaging/aur/test.sh's, replace with its sha256.
+/// build() makes the release binary offline and frozen, from the tarball's
+/// vendor/, the lints the workspace denies capped to warnings for a newer
+/// rustc; check() runs the pure core's tests, as the Nix package and the
+/// .deb do; package() installs the binary and data/install.sh's tree under
+/// /usr, every license text in /usr/share/licenses/qrec, where Arch keeps a
+/// package's. It names the licenses of what it installs ([`LICENSES`]), its
+/// maintainer as the .deb does, and the PKGBUILD's own license, 0BSD, as
+/// the AUR asks: its text is packaging/aur/LICENSE.
+#[test]
+fn the_aur_package_builds_the_release_tarball() {
+    let text = pkgbuild("qrec");
+    let word = |name: &str| pkgbuild_word(&text, name);
+    let value = |name: &str| pkgbuild_value(&text, name);
+
+    // `Name <user@host.tld>`, the AUR's way: `Name <user at host dot tld>`.
+    let paragraphs = deb822(&deb_file("control"));
+    let maintainer = paragraphs
+        .first()
+        .and_then(|source| field(source, "Maintainer"))
+        .expect("debian/control's Maintainer");
+    let (name, email) = maintainer
+        .value
+        .split_once(" <")
+        .expect("Maintainer: Name <email>");
+    let email = email.replace('@', " at ").replace('.', " dot ");
+    let mut lines = text.lines();
+    assert_eq!(
+        lines.next().map(str::to_owned),
+        Some(format!("# Maintainer: {name} <{email}")),
+        "the .deb's maintainer"
+    );
+    assert_eq!(lines.next(), Some("# SPDX-License-Identifier: 0BSD"));
+
+    let version = workspace_value("version");
+    let repository = workspace_value("repository");
+    assert_eq!(version, env!("CARGO_PKG_VERSION"));
+    assert_eq!(word("pkgname"), "qrec");
+    assert_eq!(
+        word("pkgver"),
+        version,
+        "the release commit sets packaging/aur/qrec/PKGBUILD's pkgver"
+    );
+    assert_eq!(word("pkgrel"), "1", "the AUR's copy has the AUR's pkgrel");
+    assert_eq!(word("url"), repository);
+    assert_eq!(value("arch"), ["x86_64"]);
+    let spdx: Vec<&str> = LICENSES.iter().map(|(spdx, _)| *spdx).collect();
+    assert_eq!(value("license"), spdx, "the licenses of what ships");
+    assert_eq!(value("options"), ["!debug"]);
+    assert_eq!(word("_src"), "qrec-$pkgver", "the tarball's top folder");
+    let tarball = "qrec-$pkgver-vendored.tar.xz";
+    assert_eq!(
+        value("source"),
+        [format!(
+            "qrec-$pkgver-$pkgrel-vendored.tar.xz::{repository}/releases/download/v$pkgver/{tarball}"
+        )],
+        "the release's vendored tarball, and nothing else"
+    );
+    assert_eq!(value("sha256sums"), ["SKIP"]);
+    assert_eq!(
+        text.matches("'SKIP'").count(),
+        1,
+        "one 'SKIP', the tarball's sum, which test.sh fills in"
+    );
+
+    let has = |function: &str, command: &str| {
+        let commands = pkgbuild_function(&text, function);
+        assert!(
+            commands.iter().any(|line| line == command),
+            "the PKGBUILD's {function}() doesn't run `{command}`: {commands:#?}"
+        );
+    };
+    has(
+        "build",
+        "export RUSTFLAGS=\"${RUSTFLAGS:-} --cap-lints=warn\"",
+    );
+    has("build", "cargo build --frozen --release -p qrec");
+    has("check", "cargo test --frozen --release -p qrec-core");
+    has(
+        "package",
+        "install -Dm755 target/release/qrec \"$pkgdir/usr/bin/qrec\"",
+    );
+    has("package", "sh data/install.sh \"$pkgdir/usr\" \"$pkgname\"");
+
+    let path = repo().join("packaging/aur/LICENSE");
+    let license = fs::read_to_string(&path).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
+    assert!(
+        license.starts_with(&format!("Copyright (C) 2026 {name}\n"))
+            && squeeze(&license).contains(
+                "Permission to use, copy, modify, and/or distribute this software for any \
+                 purpose with or without fee is hereby granted. THE SOFTWARE IS PROVIDED \"AS IS\""
+            ),
+        "{}: the 0BSD license",
+        path.display()
+    );
+}
+
+/// The Arch run list's packages that the AUR's qrec suggests instead of
+/// depending on them (optdepends): Qrec runs without them, with less
+/// (`wl-copy` keeps a copied frame after Qrec quits).
+const AUR_OPTDEPENDS: [&str; 1] = ["wl-clipboard"];
+
+/// What the AUR's qrec depends on besides the Arch run list's packages: the
+/// libraries Qrec links that those don't bring by name (namcap, which
+/// packaging/aur/test.sh runs, wants each), and hicolor-icon-theme, which
+/// owns the app icon's folders.
+const AUR_DEPENDS_ALSO: [&str; 9] = [
+    "cairo",
+    "glib2",
+    "glibc",
+    "graphene",
+    "gstreamer",
+    "gtk4",
+    "hicolor-icon-theme",
+    "libgcc",
+    "pango",
+];
+
+/// The AUR's qrec asks for what README's Arch run list installs
+/// (packaging/distros/arch-run.txt): its depends are that list's packages
+/// but [`AUR_OPTDEPENDS`], and [`AUR_DEPENDS_ALSO`]; its optdepends
+/// (`name: what for`) have [`AUR_OPTDEPENDS`] and depend on nothing it
+/// depends on. Each is one package's name, once, so that they compare
+/// name for name. It builds with the Arch build list's packages: cargo
+/// (the list's rust, which provides it) is its one makedepends, makepkg
+/// assumes base-devel, and the rest are depends.
+#[test]
+fn the_aur_packages_depends_are_the_arch_lists() {
+    let text = pkgbuild("qrec");
+    let depends = pkgbuild_value(&text, "depends");
+    let optdepends: Vec<String> = pkgbuild_value(&text, "optdepends")
+        .iter()
+        .map(|optdepend| {
+            let (name, why) = optdepend
+                .split_once(": ")
+                .unwrap_or_else(|| panic!("optdepends: `name: what for`, not {optdepend:?}"));
+            assert!(!why.trim().is_empty(), "optdepends: what {name} is for");
+            name.to_owned()
+        })
+        .collect();
+    let mut seen: Vec<&String> = Vec::new();
+    for name in depends.iter().chain(&optdepends) {
+        assert!(
+            is_package_name(name) && !seen.contains(&name),
+            "the PKGBUILD: {name:?} isn't one package's name, or is there twice: depends and \
+             optdepends name packages, without versions"
+        );
+        seen.push(name);
+    }
+
+    let dir = repo().join("packaging/distros");
+    let run = list_packages(&dir.join("arch-run.txt"));
+    for package in AUR_OPTDEPENDS {
+        assert!(
+            run.iter().any(|name| name == package),
+            "{package} isn't in packaging/distros/arch-run.txt any more: the PKGBUILD needn't \
+             suggest it"
+        );
+        assert!(
+            optdepends.iter().any(|name| name == package),
+            "the PKGBUILD's optdepends don't suggest {package}"
+        );
+    }
+    for package in AUR_DEPENDS_ALSO {
+        assert!(
+            !run.iter().any(|name| name == package),
+            "{package} is in packaging/distros/arch-run.txt now: it needs no exception"
+        );
+    }
+    let mut wanted: Vec<&str> = run
+        .iter()
+        .map(String::as_str)
+        .filter(|name| !AUR_OPTDEPENDS.contains(name))
+        .chain(AUR_DEPENDS_ALSO)
+        .collect();
+    wanted.sort_unstable();
+    let mut given: Vec<&str> = depends.iter().map(String::as_str).collect();
+    given.sort_unstable();
+    assert_eq!(
+        given, wanted,
+        "the PKGBUILD's depends against packaging/distros/arch-run.txt's packages but \
+         AUR_OPTDEPENDS, and AUR_DEPENDS_ALSO"
+    );
+
+    assert_eq!(pkgbuild_value(&text, "makedepends"), ["cargo"]);
+    for package in list_packages(&dir.join("arch-build.txt")) {
+        assert!(
+            ["base-devel", "rust"].contains(&package.as_str()) || depends.contains(&package),
+            "packaging/distros/arch-build.txt's {package} isn't one of the PKGBUILD's depends"
+        );
+    }
 }

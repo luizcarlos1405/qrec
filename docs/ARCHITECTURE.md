@@ -2489,6 +2489,21 @@ its size, mtime, inode or change time changed (`ConfigFile`), and
   which ships `hip`, `nvcodec` and `qsv`, with `vulkan` on Ubuntu and
   `msdk` on Debian: the runtime copy (above) keeps them out of every scan,
   which `packaging/deb/test.sh` checks on the installed package (A§11).
+- The AUR's `qrec` (`packaging/aur/`) is built by makepkg on the user's
+  Arch from the release's vendored source tarball (`cargo build --frozen`,
+  offline; the lints the workspace denies capped to warnings for Arch's
+  newer rustc; `qrec-core`'s tests in check()): the release binary at
+  `/usr/bin/qrec`, with no wrapper, and Arch's GTK, libadwaita, GStreamer,
+  GES, ffmpeg and `pactl`. Its depends are the Arch run list of README's
+  source build (`packaging/distros/arch-run.txt`) but `wl-clipboard`, an
+  optdepend with the portal backends, `pipewire-pulse` and the VA drivers,
+  and the linked libraries namcap finds; a test checks them against the
+  list. `data/install.sh` installs the desktop entry, the icons, the
+  metainfo, the fonts (`/usr/share/qrec/fonts`) and every license text in
+  `/usr/share/licenses/qrec`, where Arch keeps a package's. What pacman
+  installs with it holds `nvcodec` and `vulkan`, which the runtime copy
+  keeps out of every scan, as `packaging/aur/test.sh` checks on the
+  installed package (A§11).
 
 ### A§8.11 Capture engine
 
@@ -3798,6 +3813,7 @@ there. `Runtime::saved_scenes` is the copy the views read.
 | GUI | GTK-free logic as unit tests in `qrec-gui` (G§8.2), and its `tests/resources_fresh.rs` (the compiled GResource is `resources/` byte for byte: `build.rs` reruns only on a newer mtime, G§3.14); the nested suites in `crates/qrec/tests/gui_*.rs` (`gui_shell`, `gui_smoke`, `gui_chrome`, `gui_timeline`, `gui_stage`, `gui_panel`, `gui_bin_export`, `gui_live`, `gui_themes`, `gui_a11y`, `gui_audits`, `gui_text`, `gui_blocking`, `gui_overlays`, `gui_picker`, `gui_x11`; `-- --ignored`): the window in a headless sway on the design fixture, on pixman or gles2 (`QREC_TEST_WLR`), at any scale (`QREC_TEST_SCALE`), or on X11 on a private Xvfb (`QREC_TEST_DISPLAY=x11`; `gui_x11` always, at scale 1 or 2), probed through its test channel and shot against the frames, failing on any GLib or GTK critical; the end-to-end smoke with the main-loop probe (docs/GUI.md G§8.4–G§8.6) |
 | X11 | `crates/qrec/tests/x11.rs` (ignored: it starts an X server): the binary with the real backend on a private Xvfb split into two RandR monitors (`VIRT-L`, `VIRT-R`), no session bus and a `niri` that tells when it runs: `sources list`, `scene layer add screen`, `doctor`, a 3 s take of one monitor (its size, rate, square pixels, no pixel of the other) and takes that lose their monitor mid-take (A§8.11) |
 | Distributions | `packaging/distros/check.sh` (packaging/distros/README.md; CI's `distros.yml`, weekly and on a change to what it checks): in Arch, Debian testing and Ubuntu 26.04 containers, the build and run lists of `packaging/distros/`, `cargo build --release --locked`, the binary and `data/install.sh`'s files under `/usr/local`, `qrec --version`, the doctor without a display or a sound server (screens and audio off, no required check failed, the CPU's recording and export checks passed, pactl failing only to reach the sound server, GStreamer scanning the distribution's plugins without the GPU probers), the CLI's headless tests (`parse`, `exec`, `cli`, `preview`, `plans_ffmpeg`, `package_data`) on one plugin folder without the probers and one registry, and `cli.rs`'s ignored `the_doctors_hints_name_packages_this_distribution_has` (each package the hints name exists and ships what it is named for); then a fresh container with the run list alone: `ldd`, `--version` and the doctor |
+| The AUR package | `packaging/aur/test.sh` (packaging/aur/README.md; CI's `aur.yml`, weekly and on a change to what it builds, which no release waits for): the PKGBUILD rendered with this checkout's vendored source tarball and built with makepkg by an unprivileged user in archlinux:latest, downloading nothing but Arch's packages, with `qrec-core`'s tests; namcap on the PKGBUILD and on the package, no error and no warning but those it explains; in a fresh container, the package installed with `pacman -U`; its version in `qrec --version`; `/usr/bin/qrec` and `data/install.sh`'s files, byte for byte, and no other file; `ldd`; `packaging/distros/check.sh`'s doctor on what pacman installed (every registry free of the GPU probers); the .deb test's fake-backend take, MP4 export (H.264 and AAC) and window on Xvfb with the bundled fonts; the registries again |
 | The .deb | `packaging/deb/test.sh` (packaging/deb/README.md; CI's `packages.yml`, whose release waits for the Ubuntu 26.04 runs and not for the others): the .deb installed with apt in fresh Ubuntu 26.04 (with and without its Recommends), Debian testing and `ubuntu:rolling` containers; every Recommends there when asked for; the package's version in `qrec --version`; `/usr/bin/qrec` and `data/install.sh`'s files, byte for byte, but the license texts; `ldd`; `packaging/distros/check.sh`'s doctor on what apt installed (as in the row above, every registry free of the GPU probers); a fake-backend take and its MP4 export (H.264 and AAC); the window on Xvfb, running after 30 s, with the bundled fonts; the registries again; a purge that leaves none of its files; and on Debian, Debian's lintian |
 
 **`qrec_core::testkit`** (feature `testkit`, also under `cfg(test)`; pure):

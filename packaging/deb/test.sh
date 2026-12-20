@@ -55,6 +55,10 @@
 #   lintian     on Debian, Debian's lintian, newer than the builder's
 #               Ubuntu one: no error or warning it doesn't override.
 #
+# packaging/aur/test.sh runs init, scene, take, export, window and fonts
+# in an Arch container where pacman installed the AUR package (this
+# checkout at /src, the results in /out): they must not need apt.
+#
 # Results go to $QREC_DEB_DIR/test/<run>/ (summary.txt first, then a log
 # per step), the screenshots to $QREC_DEB_DIR/shots/<run>.png. Containers
 # run at nice 19 on at most $JOBS CPUs (default 3) and 12 GB. A failed step
