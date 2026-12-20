@@ -430,12 +430,13 @@ the whole release):
 
 ```sh
 git switch main && git pull --tags
-packaging/aur/publish.sh --dry-run qrec
-packaging/aur/publish.sh qrec
+packaging/aur/publish.sh --dry-run qrec qrec-git
+packaging/aur/publish.sh qrec qrec-git
 ```
 
-qrec-git needs a push only when its recipe changed: the release commit's
-pkgver alone isn't a change (`publish.sh` says there is nothing to push).
+qrec-git's first push, at 0.3.0, makes it (`addpkg:`); after that it
+needs a push only when its recipe changed: the release commit's pkgver
+alone isn't a change (`publish.sh` says there is nothing to push).
 Between releases, a change to a PKGBUILD (an Arch package renamed, say)
 is published once it is on main: qrec's at the release's pkgver, which
 takes the AUR's pkgrel + 1. A tag moved to another commit gets a new

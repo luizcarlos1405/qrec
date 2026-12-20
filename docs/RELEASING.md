@@ -165,6 +165,7 @@ themselves:
 
 ```sh
 gh release download vX.Y.Z --dir tmp/release-X.Y.Z
+chmod +x tmp/release-X.Y.Z/Qrec-X.Y.Z-x86_64.AppImage   # downloads lose the bit
 (cd tmp/release-X.Y.Z && sha256sum -c ./*.sha256)
 xz -dc tmp/release-X.Y.Z/qrec-X.Y.Z-vendored.tar.xz | git get-tar-commit-id
 git rev-parse 'vX.Y.Z^{commit}'              # the same commit
@@ -202,8 +203,8 @@ a key or publishes. From `main`'s tip with the tags fetched:
 
 ```sh
 git switch main && git pull --tags
-packaging/aur/publish.sh --dry-run qrec
-packaging/aur/publish.sh qrec
+packaging/aur/publish.sh --dry-run qrec qrec-git
+packaging/aur/publish.sh qrec qrec-git
 ```
 
 For qrec it downloads the release's `qrec-X.Y.Z-vendored.tar.xz` and its
@@ -214,9 +215,10 @@ files with `packaging/aur/test.sh --from` (about 10 minutes), and pushes
 them, with the `.SRCINFO` the build wrote, once you type the line it asks
 for. It needs git, ssh, docker, curl and xz.
 
-qrec-git needs a push only when its recipe changed since its last one:
-the release commit's `pkgver` alone is no change. `packaging/aur/publish.sh
-qrec-git` says when there is nothing to push.
+qrec-git's first push, at 0.3.0, makes it on the AUR (`addpkg:`). After
+that it needs a push only when its recipe changed since its last one: the
+release commit's `pkgver` alone is no change, and `publish.sh` says there
+is nothing to push for it.
 
 Then the AUR's page shows the new version
 (`https://aur.archlinux.org/packages/qrec`), and `paru -S qrec` on an
