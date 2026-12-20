@@ -1586,6 +1586,20 @@ time; A§8.7 rules for every child).
   with Cairo, as the pixman suites do, since the AppImage's Mesa has no
   llvmpipe and GL on its softpipe is slow (A§8.10). The window's log says
   so ("gpu: …", with the GPU variables `main()` set).
+- After its first frame the window logs how it draws, once
+  (`renderer::start`, right after `present()` and before
+  `gpu_warmup::start`; the picker's window too): `renderer: GL (EGL, OpenGL
+  4.6): <renderer>; <vendor>; <version>`, `Cairo (<why>)` (the pixman
+  suites: "GL unavailable: OpenGL support disabled via GDK_DISABLE", in the
+  session's language) or `Vulkan`. It reads GDK's current context, which
+  GSK left current after drawing, and GL's strings through libepoxy
+  (`gpu::current_gl_strings`): no context is created and no device opened
+  (A§8.10). Software GL (llvmpipe, softpipe) through the Mesa EGL Qrec
+  pinned beside an NVIDIA GPU also logs a warning: NVIDIA may be rendering
+  the desktop (X11 with PRIME output, for example), and the user's own
+  `__EGL_VENDOR_LIBRARY_FILENAMES` (NVIDIA's `10_nvidia.json`), which Qrec
+  leaves alone, is the way out. S23's Copy report has both under its
+  session line (`renderer::seen`, `DoctorReport::to_text_with`).
 - Nothing may start a thread before `prepare_gpu_env`, which runs first in
   `main`.
 - Check with an strace of the GUI start
@@ -2097,6 +2111,7 @@ a module list.
 | `src/settings/projects.rs` | Settings › Project's "All projects" group (G§4.12) | projects |
 | `src/probe.rs` | the main-loop probe (G§8.6): stalls, the dispatch that held the loop, where the main thread's time went | WP10, perf lane |
 | `src/gpu_warmup.rs` | the GL renderer's programs compiled after the first frame, offscreen (G§8.6) | perf lane |
+| `src/renderer.rs` | how the window draws, after its first frame: the log's `renderer: …` and Copy report's `Renderer: …` (G§3.13) | issue #9 |
 | `src/theme/{mod,fonts,motion,css,art}.rs` | providers, fonts, MotionPolicy, scale preprocessing, art templates through `gtk::Svg` | WP0b |
 | `src/media/mod.rs` | MediaHub: sinks, side pump, preview frames, meter toggle, player and cache handles | WP0b |
 | `src/media/io.rs` | `IoWorker` (`qrec-gui-io`: jobs under `catch_unwind`, results through the queue, `hold_io_busy`; rounds 1–2 review) | WP0b |
@@ -4627,10 +4642,12 @@ same where not named; `tmp/fix12/notes/`, `tmp/icons-art/measure/`,
   ("The flake provides ffmpeg-full."), so the box is 188 high for the
   frame's 260 and the buttons sit higher. The hidden libx264, libopenh264
   and libsvtav1 and the nested bus's missing portal make no row; Copy report
-  says "MP4 export is off: …". A row whose description fits one line centers
-  its item 4–8 px lower than the frame's two-line rows. Not drawn: the
-  disclosure opens to a 28 px row per passed check; Copy report and a row's
-  Copy toast "Report copied", "Command copied".
+  says "MP4 export is off: …", and under its session line how the window
+  draws ("Renderer: Cairo (GL unavailable: …)" on pixman, G§3.13). A row
+  whose description fits one line centers its item 4–8 px lower than the
+  frame's two-line rows. Not drawn: the disclosure opens to a 28 px row per
+  passed check; Copy report and a row's Copy toast "Report copied",
+  "Command copied".
   The GStreamer-stuck variant (S23's shape): "GStreamer didn't start",
   one row with no fix, no disclosure, Quit alone and focused.
 - S24 (the block's plate the frame's 190 rows, y 239–428, and center,
@@ -5256,9 +5273,9 @@ codes of G§3.2; WP0b's takeover tests still pass.
   × the UI scale, the column 72 px under the header, its parts 16 px
   apart; the signpost a 160 px `gtk::Image` of `Art::Signpost`). The rows
   follow `LocalUi.doctor` (a new report re-renders, the focused button
-  keeps the focus); Copy report copies `DoctorReport::to_text`, a row's
-  Copy its command, each with a success toast ("Report copied",
-  "Command copied").
+  keeps the focus); Copy report copies `DoctorReport::to_text_with` how the
+  window draws (`renderer::seen`, G§3.13), a row's Copy its command, each
+  with a success toast ("Report copied", "Command copied").
 - X1 and the export wait (`cli_recording.rs`, `export_wait.rs`): the
   modal goes into the window's modal layer (`Layer::Modal`) while the
   page's empty body is mapped, over the scrim that dims the minimal
@@ -5966,7 +5983,7 @@ spike's `run-nested.sh`, copied to `gui_support/scripts/`):
 | S17 | Base, `tests/support/fail_ffmpeg.rs`'s wrapper first on the GUI's PATH (units 1 and 2 render, unit 3 fails after them and the case's go-ahead, the rest wait) | export; "Rendering clip 3/10" while unit 3 waits, then `fail_ffmpeg::go` (it waited a fixed 2 s until the WP7 integration audit); wait for Failed: "clip 3/10 (take 3, c1b2)", "Failed at 11%"; Try again sends it again, and the wrapper's second failure of unit 3 (`fail_ffmpeg::failures`) ends on Failed again (review fix: nothing pressed it) |
 | S18 | Base, bin open | click take 2, Ctrl+click take 4, click Purge from disk |
 | S18b | Base, Live | `wtype -M ctrl -k comma -m ctrl`; click Frame rate 25 |
-| S23 (`gui_blocking::s23_missing_dependency`) | Base; gtk4paintablesink hidden from GStreamer (its folder out of `GST_PLUGIN_SYSTEM_PATH_1_0`, `GST_REGISTRY_1_0` a copy of the dev shell's registry, so the window's scan rewrites only that); the GUI's `PATH` first has an `ffmpeg` whose lists leave out libx264, libopenh264, libsvtav1 and the matroska demuxer and a `pactl` that answers as PipeWire's (the nested env has no sound server); `IN_NIX_SHELL=impure`, the frame's machine (issue #9) | launch: rows `gst.gtk4paintablesink` (BRIEF's copy, `nix develop`, "The flake provides gst-plugins-rs.") and `ffmpeg.demuxers` (the doctor's words, `nix develop`, "The flake provides ffmpeg-full."), none for what only turns a feature off (the hidden encoders, the nested bus's missing portal); open and close the disclosure; Copy report ("MP4 export is off: …") and gtk4paintablesink's Copy (`nix develop`), read back with `wl-paste`; Ctrl+Q exits 5 |
+| S23 (`gui_blocking::s23_missing_dependency`) | Base; gtk4paintablesink hidden from GStreamer (its folder out of `GST_PLUGIN_SYSTEM_PATH_1_0`, `GST_REGISTRY_1_0` a copy of the dev shell's registry, so the window's scan rewrites only that); the GUI's `PATH` first has an `ffmpeg` whose lists leave out libx264, libopenh264, libsvtav1 and the matroska demuxer and a `pactl` that answers as PipeWire's (the nested env has no sound server); `IN_NIX_SHELL=impure`, the frame's machine (issue #9) | launch: rows `gst.gtk4paintablesink` (BRIEF's copy, `nix develop`, "The flake provides gst-plugins-rs.") and `ffmpeg.demuxers` (the doctor's words, `nix develop`, "The flake provides ffmpeg-full."), none for what only turns a feature off (the hidden encoders, the nested bus's missing portal); open and close the disclosure; Copy report ("MP4 export is off: …", and "Renderer: Cairo (GL unavailable: …)" on pixman or "Renderer: GL (…" under gles2, as the log's `renderer:` line) and gtk4paintablesink's Copy (`nix develop`), read back with `wl-paste`; Ctrl+Q exits 5 |
 | S23 stuck (`s23_gstreamer_stuck`) | Base, `QREC_GUI_TEST=1,stuck-gst` | launch; Return exits 5 |
 | X1 (`x1_cli_recording`) | Base; `qrec record start` with `QREC_FAKE_EOS_DELAY_MS=6000` (the headless host inherits it) | launch; the time goes on; Esc exits 6, the take goes on; launch again, Tab, Return: "Stopping…" while it finalizes, then the window opens with the take |
 | D-29 export wait (`x1_export_wait`) | Base; `qrec export --quality draft` in the background with `fail_ffmpeg::slow_path` (4 s per unit) | launch; Esc exits 6; launch again, Tab, Return: "Waiting…", then the window opens once the export is done |

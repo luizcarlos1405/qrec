@@ -44,6 +44,7 @@ pub mod palette;
 pub mod panel;
 pub mod picker;
 pub mod probe;
+pub mod renderer;
 pub mod settings;
 pub mod stage;
 pub mod startup;

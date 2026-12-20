@@ -382,6 +382,17 @@ and a running Qrec loads its plugins through it. If you clear `~/.cache`
 while Qrec runs, restart Qrec: until then a recording or an export can
 fail with a missing GStreamer element.
 
+The window's log says how it draws once it is up (`renderer: GL (EGL,
+OpenGL 4.6): <GPU>; <vendor>; <version>`, or `Cairo (<why>)`), and so does
+Copy report on the missing-dependencies page. Next to an NVIDIA GPU, Qrec
+points the window's EGL at Mesa, the Intel or AMD GPU's driver. If NVIDIA
+renders your desktop (X11 with PRIME output, for example), Mesa can only
+draw in software there: the log and Copy report then warn that the window
+draws in software (llvmpipe or softpipe). Start Qrec with
+`__EGL_VENDOR_LIBRARY_FILENAMES` set to NVIDIA's EGL vendor file
+(`10_nvidia.json`, in glvnd's `egl_vendor.d` folder): Qrec leaves a value
+you set alone.
+
 ## Manual checks on niri
 
 The automated tests use the fake backend, or the real one on a private Xvfb

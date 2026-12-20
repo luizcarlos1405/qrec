@@ -25,7 +25,7 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use chrono::Utc;
-use gui_support::{Gui, Launch, Nested, Options, TOOL_TIMEOUT, poll, wait_for_gui_host};
+use gui_support::{Gui, Launch, Nested, Options, Renderer, TOOL_TIMEOUT, poll, wait_for_gui_host};
 use qrec_core::state::HostKind;
 use qrec_shell::host::lockfile::{self, HostState, LockRecord};
 use qrec_shell::lock::ProjectLock;
@@ -489,11 +489,25 @@ fn s23_missing_dependency() {
         "the disclosure closes"
     );
 
-    // Copy report: the doctor's report, with what is off; a row's Copy:
-    // its command.
+    // Copy report: the doctor's report, with how the window draws under
+    // the session line and what is off; a row's Copy: its command.
     click(&mut nested, 0, "blocking-copy-report");
     let report = wait_clipboard(&nested, |t| t.starts_with("Qrec doctor"));
     assert!(report.contains("gst.gtk4paintablesink"), "{report}");
+    // Cairo under pixman (`GDK_DISABLE=gl,vulkan`; GDK's reason is
+    // translated, so no more of it), GL under gles2 (G§3.13); the window's
+    // log says the same.
+    let drawn = match nested.opts.renderer {
+        Renderer::Pixman => "Cairo (GL unavailable: ",
+        Renderer::Gles2 => "GL (",
+    };
+    assert!(report.contains(&format!("\nRenderer: {drawn}")), "{report}");
+    let log = nested.window(0).gui_log();
+    assert!(
+        log.lines()
+            .any(|l| l.contains(&format!("renderer: {drawn}"))),
+        "no renderer line in the log:\n{log}"
+    );
     assert!(
         report.contains(
             "\nMP4 export is off: ffmpeg has no libx264 encoder (MP4 exports), and no \

@@ -74,7 +74,7 @@ twice).
 | wayland-protocols | 0.32, `client, unstable` (xdg-output, an unstable protocol: the outputs' logical geometry and names, A§8.12) | shell |
 | x11rb | 0.14, no default features, `randr` (X11 screens: the pure-Rust connection, no libxcb, A§8.12) | shell (its `testkit`'s private Xvfb too, A§11) |
 | rustix | 1.1 `process, termios` (uids, kill, process groups) | shell |
-| libc | 0.2 (`renameat2`, `SO_PEERCRED`, `prctl`, `flock`, `sigaction`, `setsid`; `clone`, `execve` and the child's steps in `spawn.rs`, A§8.7) | shell |
+| libc | 0.2 (`renameat2`, `SO_PEERCRED`, `prctl`, `flock`, `sigaction`, `setsid`; `clone`, `execve` and the child's steps in `spawn.rs`, A§8.7; `dlsym` for libepoxy's `glGetString`, the window's renderer line, A§8.10) | shell |
 | tempfile, getrandom, dirs, which, tracing, anyhow | | shell; tracing also gui and the binary, which adds tracing-subscriber; tempfile also the GUI's and the binary's tests |
 | clap 4.6 (derive), clap_complete | | cli |
 | assert_cmd, predicates | tests | qrec (assert_cmd also the shell's `testkit`) |
@@ -2191,6 +2191,27 @@ its size, mtime, inode or change time changed (`ConfigFile`), and
   before any log exists; the host's, the window's and the picker's logs
   print what it did once they are set up (`gpu::log_startup_report`,
   "gpu: set GDK_DISABLE=gl,vulkan", then its notes).
+- After its first frame the window's log says how it draws, once (and the
+  picker's: `qrec_gui::renderer`): `renderer: GL (EGL, OpenGL 4.6):
+  <renderer>; <vendor>; <version>`, OpenGL or OpenGL ES through EGL or GLX
+  (the type of GDK's current context, which GSK made current to draw the
+  frame and left so), `Cairo (<why>)` (the user's `GSK_RENDERER=cairo`,
+  else why GL is unavailable, as GDK kept it from GSK's own try: "GL
+  unavailable: OpenGL support disabled via GDK_DISABLE" under
+  `GDK_DISABLE=gl`), or `Vulkan`. GL's strings come from libepoxy, the GL
+  loader GTK already loaded: `gpu::current_gl_strings` finds its
+  `epoxy_glGetString` with `dlsym` and calls it on that current context.
+  Nothing creates a context or opens a device; without libepoxy the line
+  has no strings. When they say llvmpipe or softpipe through EGL while Qrec
+  pinned EGL to Mesa beside an NVIDIA GPU (`GpuReport::egl_pin`, and an
+  NVIDIA node in the startup report), a warning follows: NVIDIA may be
+  rendering the desktop (an X11 session with PRIME output, for example),
+  and the way out is the user's own `__EGL_VENDOR_LIBRARY_FILENAMES`
+  (NVIDIA's `10_nvidia.json`), which Qrec leaves alone. The
+  missing-dependencies page's Copy report adds the line and its warning
+  under the session line (`DoctorReport::to_text_with`, a
+  `WindowRenderer`); `qrec doctor` has no window, and its JSON no field for
+  it.
 - In the same step (`gpu::plan_gst_env`): `GST_REGISTRY_1_0` becomes
   `$XDG_CACHE_HOME/qrec/gstreamer-registry-<arch>.bin` unless the user set
   it, so other GStreamer apps never make Qrec's registry stale and the
@@ -2915,7 +2936,8 @@ that passed, which exports load), GStreamer's VA encoders and the one bound
 to the node (`gstFactory`), and what `main()` changed at startup (A§8.10).
 Both texts list those lines (`startup`) and the report's `note` under
 their VA-API line: `qrec doctor` under the device ("none" without one),
-the window's Copy report (`DoctorReport::to_text`) under the render nodes.
+the window's Copy report (`DoctorReport::to_text_with`) under the render
+nodes.
 Without an Intel or AMD node the `vaapi` and `gst.vah264enc` rows inform
 instead of failing: no render node (a virtual machine without 3D
 acceleration, or no GPU driver), or each node named (NVIDIA, which has no
@@ -2989,7 +3011,10 @@ session, "no display" without one, its desktop and the backend in
 `ScreenBackend`'s words). From an AppImage both texts print a line of its
 own under it ("AppImage: /opt/Qrec.AppImage
 (APPDIR=/tmp/.mount_QrecAbC123)", `AppImage::describe`), from
-`platform.appImage`. `shortcuts` is `keymap::global_snippet` of the
+`platform.appImage`. The window's Copy report puts how the window draws
+right under the session line, above the AppImage's ("Renderer: GL (EGL,
+OpenGL 4.6): …", its warning under it: `DoctorReport::to_text_with`,
+A§8.10). `shortcuts` is `keymap::global_snippet` of the
 platform's desktop run by its program (SPEC §10.2, A§9.7: the AppImage's
 path from one), whose heading and text the doctor's text and the CLI's
 print; `niriSnippet`, SPEC §10.2's KDL whatever the desktop (with the

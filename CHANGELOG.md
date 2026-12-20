@@ -2,6 +2,17 @@
 
 ## Unreleased
 
+### New
+
+- After its first frame, the window's log says how it draws: with GL
+  through EGL or GLX, OpenGL or OpenGL ES, naming the GPU and the driver,
+  or with Cairo and why. Copy report on the missing-dependencies page
+  includes it. When the window draws in software on the Mesa EGL Qrec
+  chose next to an NVIDIA GPU (NVIDIA renders the desktop, as with X11's
+  PRIME output), both say so, and how to give EGL to NVIDIA's driver:
+  `__EGL_VENDOR_LIBRARY_FILENAMES`, which Qrec leaves alone when you set
+  it.
+
 ### Changed
 
 - Qrec is now under the GNU General Public License, version 3 or later

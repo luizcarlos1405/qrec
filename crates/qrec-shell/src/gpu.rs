@@ -55,7 +55,10 @@
 //! `/proc/self/task` and refuses to touch the environment once another
 //! thread exists, so call it first thing in `main()`. The report is kept for
 //! `qrec doctor` ([`startup_report`]), and the host's and the window's logs
-//! print it once they are set up ([`log_startup_report`]).
+//! print it once they are set up ([`log_startup_report`]). After its first
+//! frame the window logs how it draws, GL's strings read through the
+//! libepoxy GTK loaded ([`current_gl_strings`]), and warns when that is
+//! software GL on the Mesa EGL Qrec pinned ([`GpuReport::egl_pin`]).
 //!
 //! Probes that touch a render node run in a child process with a 10 s
 //! deadline ([`run_probe_child`]): the child is the `qrec` binary itself,
@@ -1291,6 +1294,19 @@ impl GpuReport {
         lines.extend(self.notes.iter().cloned());
         lines
     }
+
+    /// The EGL vendor file Qrec pinned in this process
+    /// (`__EGL_VENDOR_LIBRARY_FILENAMES`, set), if it pinned one: the
+    /// window's renderer line warns when GL draws in software through it.
+    pub fn egl_pin(&self) -> Option<&str> {
+        if !self.applied {
+            return None;
+        }
+        self.changes
+            .iter()
+            .find(|c| c.key == EGL_VENDOR_FILES)
+            .map(|c| c.value.as_str())
+    }
 }
 
 static STARTUP_REPORT: OnceLock<GpuReport> = OnceLock::new();
@@ -1306,6 +1322,68 @@ pub fn log_startup_report() {
     for line in startup_report().map(GpuReport::lines).unwrap_or_default() {
         tracing::info!("gpu: {line}");
     }
+}
+
+/// What `glGetString` says of the GL context current on this thread
+/// ([`current_gl_strings`]).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct GlStrings {
+    /// `GL_VENDOR`: "Intel", "Mesa", "NVIDIA Corporation".
+    pub vendor: String,
+    /// `GL_RENDERER`: "Mesa Intel(R) Graphics (ARL)", "llvmpipe (LLVM 19.1.7,
+    /// 256 bits)".
+    pub renderer: String,
+    /// `GL_VERSION`: "4.6 (Core Profile) Mesa 26.3.2".
+    pub version: String,
+}
+
+/// `GL_VENDOR`, `GL_RENDERER` and `GL_VERSION` of the GL context current on
+/// this thread, for the window's renderer line (A§8.10). They come through
+/// libepoxy, the GL loader GTK already loaded: `dlsym` finds its
+/// `epoxy_glGetString`, a variable holding a function pointer in every
+/// libepoxy build, so Qrec links no GL library of its own. Nothing here
+/// creates a context or opens a device. `None` when libepoxy isn't in the
+/// process or GL answers NULL.
+///
+/// # Safety
+///
+/// A GL context must be current on the calling thread, as GTK's is on its
+/// main thread once the window drew a frame with GL
+/// (`gdk::GLContext::current()` is `Some`). Without one, the call is
+/// undefined: libepoxy may abort the process.
+pub unsafe fn current_gl_strings() -> Option<GlStrings> {
+    /// `glGetString`: `const GLubyte *glGetString(GLenum name)`.
+    type GetString = unsafe extern "C" fn(u32) -> *const std::ffi::c_char;
+    const GL_VENDOR: u32 = 0x1F00;
+    const GL_RENDERER: u32 = 0x1F01;
+    const GL_VERSION: u32 = 0x1F02;
+    // SAFETY: dlsym only looks the name up in the process's global scope.
+    let symbol = unsafe { libc::dlsym(libc::RTLD_DEFAULT, c"epoxy_glGetString".as_ptr()) };
+    if symbol.is_null() {
+        return None;
+    }
+    // SAFETY: the symbol is libepoxy's pointer-sized variable; its value is
+    // its resolver until GL's first call, then GL's `glGetString` (NULL
+    // reads as `None`). libepoxy writes it only from the thread that calls
+    // GL, this one.
+    let get = unsafe { symbol.cast::<Option<GetString>>().read() }?;
+    let read = |name: u32| -> Option<String> {
+        // SAFETY: a GL context is current on this thread (the caller's
+        // contract); `glGetString` returns NULL or a NUL-terminated string
+        // the driver keeps.
+        let text = unsafe { get(name) };
+        // SAFETY: not NULL, and NUL-terminated (above).
+        (!text.is_null()).then(|| {
+            unsafe { std::ffi::CStr::from_ptr(text) }
+                .to_string_lossy()
+                .into_owned()
+        })
+    };
+    Some(GlStrings {
+        vendor: read(GL_VENDOR)?,
+        renderer: read(GL_RENDERER)?,
+        version: read(GL_VERSION)?,
+    })
 }
 
 /// Resolves the VA device and sets the GPU variables (A§8.10).
@@ -3393,6 +3471,41 @@ mod tests {
             unapplied.lines()[2],
             "those changes were not applied (more than one thread)"
         );
+    }
+
+    /// The EGL pin is the vendor file Qrec set: none when it set none (the
+    /// user's value, no NVIDIA) or set nothing (another thread ran).
+    #[test]
+    fn the_startup_report_names_the_egl_pin() {
+        const MESA: &str = "/usr/share/glvnd/egl_vendor.d/50_mesa.json";
+        let change = |key: &str, value: &str| EnvChange {
+            key: key.into(),
+            value: value.into(),
+            previous: None,
+        };
+        let report = GpuReport {
+            nodes: Vec::new(),
+            choice: None,
+            changes: vec![
+                change(LIBVA_DRIVER_NAME, "iHD"),
+                change(EGL_VENDOR_FILES, MESA),
+                change(GDK_DISABLE, "vulkan"),
+            ],
+            notes: Vec::new(),
+            applied: true,
+        };
+        assert_eq!(report.egl_pin(), Some(MESA));
+        let unapplied = GpuReport {
+            applied: false,
+            ..report.clone()
+        };
+        assert_eq!(unapplied.egl_pin(), None);
+        let users = GpuReport {
+            changes: vec![change(LIBVA_DRIVER_NAME, "iHD")],
+            notes: vec![format!("{EGL_VENDOR_FILES} is set by the user; left alone")],
+            ..report
+        };
+        assert_eq!(users.egl_pin(), None);
     }
 
     #[test]

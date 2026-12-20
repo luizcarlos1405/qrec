@@ -150,6 +150,8 @@ fn activate(application: &adw::Application, args: PickerArgs) {
     picker.refresh_rows();
     picker.refresh_hint();
     picker.window.present();
+    // How it draws, in the log, after its first frame (G§3.13).
+    crate::renderer::start(picker.window.upcast_ref());
     picker.search.grab_focus();
     tracing::info!("the project picker is up");
     picker.check_folders();

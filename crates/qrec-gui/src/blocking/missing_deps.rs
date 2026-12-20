@@ -455,7 +455,8 @@ fn focused_action(inner: &Inner) -> Option<PageAction> {
         .map(|(a, _)| *a)
 }
 
-/// The page's own actions: Copy report, a row's Copy (its `command`).
+/// The page's own actions: Copy report (the doctor's report with how the
+/// window draws), a row's Copy (its `command`).
 fn on_own(inner: &Inner, action: PageAction, command: Option<&str>) {
     match action {
         PageAction::CopyReport => {
@@ -464,7 +465,7 @@ fn on_own(inner: &Inner, action: PageAction, command: Option<&str>) {
                 copy(
                     &inner.ctx,
                     &inner.shell.root,
-                    &report.to_text(),
+                    &report.to_text_with(crate::renderer::seen().as_ref()),
                     "Report copied",
                 );
             }

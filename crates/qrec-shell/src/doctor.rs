@@ -1900,6 +1900,19 @@ fn configured_node_hint(va: &VaReport, config_file: Option<&Path>) -> String {
     }
 }
 
+/// How the window draws, which only a window knows: the GUI's Copy report
+/// adds it under the session line ([`DoctorReport::to_text_with`], A§8.10).
+/// `qrec doctor` has no window, and the JSON no field for it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct WindowRenderer {
+    /// "GL (EGL, OpenGL 4.6): <renderer>; <vendor>; <version>",
+    /// "Cairo (<why>)" or "Vulkan".
+    pub line: String,
+    /// GL draws in software on the Mesa EGL Qrec pinned: why that may be,
+    /// and what to do.
+    pub warning: Option<String>,
+}
+
 impl DoctorReport {
     /// The report as JSON (camelCase), e.g. for `qrec doctor --json`.
     pub fn to_json(&self) -> serde_json::Value {
@@ -1948,7 +1961,20 @@ impl DoctorReport {
     /// global shortcuts for the desktop, then a line per feature that is
     /// off and the verdict.
     pub fn to_text(&self) -> String {
+        self.to_text_with(None)
+    }
+
+    /// [`DoctorReport::to_text`] with the window's `renderer` under the
+    /// session line, "Renderer: …", and its warning under that: the GUI's
+    /// Copy report.
+    pub fn to_text_with(&self, renderer: Option<&WindowRenderer>) -> String {
         let mut out = format!("Qrec doctor\n\nSession: {}\n", self.session);
+        if let Some(renderer) = renderer {
+            let _ = writeln!(out, "Renderer: {}", renderer.line);
+            if let Some(warning) = &renderer.warning {
+                let _ = writeln!(out, "  → {warning}");
+            }
+        }
         if let Some(app_image) = &self.platform.app_image {
             let _ = writeln!(out, "AppImage: {}", app_image.describe());
         }
@@ -2939,6 +2965,54 @@ mod tests {
         assert_eq!(json["va"]["gstFactory"], "vah264enc");
         let back: DoctorReport = serde_json::from_value(json).unwrap();
         assert_eq!(back, report);
+    }
+
+    /// Copy report: the window's renderer under the session line, its
+    /// warning under it, then the AppImage's line; without a window the
+    /// text is `qrec doctor`'s, and the JSON never has it.
+    #[test]
+    fn the_report_names_the_renderer_under_the_session() {
+        let report = run_with(&Fake::healthy(), &opts());
+        let gl = WindowRenderer {
+            line: "GL (EGL, OpenGL 4.6)".into(),
+            warning: None,
+        };
+        let text = report.to_text_with(Some(&gl));
+        assert!(
+            text.starts_with(
+                "Qrec doctor\n\nSession: Wayland (niri) · screens: portal\nRenderer: GL (EGL, \
+                 OpenGL 4.6)\n\n  ok        gstreamer "
+            ),
+            "{text}"
+        );
+        assert_eq!(
+            text.replacen("Renderer: GL (EGL, OpenGL 4.6)\n", "", 1),
+            report.to_text()
+        );
+        assert_eq!(report.to_text_with(None), report.to_text());
+        assert!(!report.to_text().contains("Renderer:"));
+        assert!(!report.to_json().to_string().contains("GL (EGL"));
+
+        let (_, fake) = machines()
+            .into_iter()
+            .find(|(name, _)| *name == "ubuntu_appimage_without_gpu")
+            .unwrap();
+        let report = run_with(&fake, &opts());
+        let software = WindowRenderer {
+            line: "GL (EGL, OpenGL 4.5): llvmpipe (LLVM 19.1.7, 256 bits); Mesa; 4.5".into(),
+            warning: Some("the window draws in software".into()),
+        };
+        let text = report.to_text_with(Some(&software));
+        assert!(
+            text.starts_with(&format!(
+                "Qrec doctor\n\nSession: {}\nRenderer: {}\n  → the window draws in \
+                 software\nAppImage: {}\n\n",
+                report.session,
+                software.line,
+                fake.platform.app_image.as_ref().unwrap().describe()
+            )),
+            "{text}"
+        );
     }
 
     /// Only an app check is `missing_dependency`; the rest turn their

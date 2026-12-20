@@ -460,6 +460,9 @@ fn activate(app: &adw::Application, startup: Startup) {
         .detach();
     the_app.window.window.present();
     tracing::info!("the window is presented");
+    // How it draws, in the log and Copy report, after its first frame
+    // (G§3.13).
+    crate::renderer::start(the_app.window.window.upcast_ref());
     // The GL renderer's programs, after the first frame and while the
     // project opens, not on a take's first frames (G§8.6).
     crate::gpu_warmup::start(the_app.window.window.upcast_ref());
