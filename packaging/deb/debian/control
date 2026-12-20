@@ -1,0 +1,60 @@
+Source: qrec
+Section: video
+Priority: optional
+Maintainer: Luiz de Oliveira <luizcarlos1405@gmail.com>
+Rules-Requires-Root: no
+Build-Depends:
+ debhelper-compat (= 13),
+ appstream,
+ cargo (>= 1.92),
+ desktop-file-utils,
+ libadwaita-1-dev (>= 1.9),
+ libges-1.0-dev (>= 1.24),
+ libglib2.0-dev-bin,
+ libgstreamer-plugins-base1.0-dev (>= 1.24),
+ libgstreamer1.0-dev (>= 1.24),
+ libgtk-4-dev (>= 4.22),
+ libpango1.0-dev (>= 1.56),
+ pkgconf,
+ rustc (>= 1.92),
+Standards-Version: 4.7.2
+Homepage: https://github.com/luizcarlos1405/qrec
+Vcs-Browser: https://github.com/luizcarlos1405/qrec
+Vcs-Git: https://github.com/luizcarlos1405/qrec.git
+
+Package: qrec
+Architecture: any
+Depends:
+ ${misc:Depends},
+ ${shlibs:Depends},
+ ffmpeg,
+ gstreamer1.0-gtk4,
+ gstreamer1.0-libav,
+ gstreamer1.0-pipewire,
+ gstreamer1.0-plugins-bad,
+ gstreamer1.0-plugins-base,
+ gstreamer1.0-plugins-good,
+ gstreamer1.0-plugins-ugly,
+ pulseaudio-utils,
+Recommends:
+ va-driver-all,
+ wl-clipboard,
+ xdg-desktop-portal,
+Suggests:
+ intel-media-va-driver-non-free,
+ pipewire-pulse | pulseaudio,
+ xdg-desktop-portal-gnome | xdg-desktop-portal-kde | xdg-desktop-portal-wlr | xdg-desktop-portal-hyprland,
+Description: screen and camera recorder with a built-in editor
+ Qrec is a screen and camera recorder built for one loop: press R, talk,
+ press R, repeat. Every take lands on a magnetic timeline, so when you stop
+ recording the video is already mostly edited.
+ .
+  * Record any number of screens and cameras as layers, with microphones
+    and system audio
+  * Trim, split and reorder the takes on the timeline
+  * Remove the silences automatically
+  * Export to MP4 or WebM, or save a frame as a picture
+  * Record from a global shortcut while another app has the focus
+ .
+ The window and the qrec command line drive the same project, so a script
+ can record and edit as well.

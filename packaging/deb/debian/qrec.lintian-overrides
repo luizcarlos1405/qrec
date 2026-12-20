@@ -1,0 +1,6 @@
+# The .deb is built for Qrec's releases on GitHub and never uploaded to
+# Debian's archive, so its one changelog entry closes no Debian bug.
+qrec: initial-upload-closes-no-bugs
+# qrec --help and qrec <command> --help document every command, and
+# README.md, in /usr/share/doc/qrec, is the manual.
+qrec: no-manual-page [usr/bin/qrec]

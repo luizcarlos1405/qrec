@@ -2469,6 +2469,25 @@ its size, mtime, inode or change time changed (`ConfigFile`), and
   a GResource symbolic SVG (the frames' Lucide icons, docs/GUI.md G§5.2);
   Adwaita's and hicolor's themes are there for GTK's and libadwaita's own
   widgets and the app icon.
+- The .deb (`packaging/deb/`) is for Ubuntu 26.04 and newer and Debian
+  testing: the release binary at `/usr/bin/qrec`, with no wrapper, and the
+  distribution's GTK, libadwaita, GStreamer, GES, ffmpeg and `pactl`.
+  `packaging/deb/build.sh` builds it on the older of the two, in an
+  ubuntu:26.04 container with no network, so that the minimum versions
+  `dpkg-shlibdeps` writes hold on both, from the vendored source tarball
+  (`packaging/source-tarball.sh`; `cargo build --frozen`). Its Depends are
+  the linked libraries' packages and the GStreamer plugins and programs
+  Qrec runs; its Recommends are `wl-clipboard`, `xdg-desktop-portal` and
+  `va-driver-all` (Intel's VA drivers, which `gpu::VaDrivers` finds in
+  Debian's multiarch folder). Together they hold the apt run list of
+  README's source build (`packaging/distros/apt-run.txt`; a test and the
+  build check it). `data/install.sh` installs the desktop entry, the
+  icons, the metainfo and the fonts (`/usr/share/qrec/fonts`, next to
+  `/usr/bin`); the build removes the license texts it installs, which
+  `/usr/share/doc/qrec/copyright`, Debian's place for them, holds. Nothing
+  in the package filters the distribution's gstreamer1.0-plugins-bad,
+  which ships `hip`, `nvcodec` and `qsv`, with `vulkan` on Ubuntu and
+  `msdk` on Debian: the runtime copy (above) keeps them out of every scan.
 
 ### A§8.11 Capture engine
 

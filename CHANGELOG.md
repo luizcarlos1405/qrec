@@ -25,6 +25,13 @@
   lists for a source build. The `.sha256` file is its checksum, and
   `packaging/source-tarball.sh` makes the same bytes again from the
   release's tag in the dev shell (`packaging/README.md`).
+- A .deb for Ubuntu 26.04 and newer and Debian testing,
+  `qrec_<version>-1_amd64.deb`, next to the AppImage:
+  `sudo apt install ./qrec_<version>-1_amd64.deb` installs Qrec with the
+  distribution's GTK, GStreamer and ffmpeg, and the Intel VA drivers,
+  `wl-clipboard` and `xdg-desktop-portal` it recommends.
+  `packaging/deb/build.sh` builds it from the release's source tarball in
+  an Ubuntu 26.04 container, with no network (`packaging/deb/README.md`).
 
 ### Changed
 

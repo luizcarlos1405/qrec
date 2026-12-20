@@ -40,8 +40,10 @@
 #
 # Needs only sh and install. The Nix package runs it in postInstall
 # (flake.nix), the AppImage's build in its container
-# (packaging/appimage/build.sh); `data/install.sh ~/.local` installs it for
-# one person, with the binary in ~/.local/bin.
+# (packaging/appimage/build.sh), and the .deb's debian/rules
+# (packaging/deb/debian), which then removes share/licenses: Debian keeps
+# the license texts in the package's copyright file. `data/install.sh
+# ~/.local` installs it for one person, with the binary in ~/.local/bin.
 #
 # Usage: data/install.sh <prefix> [<license folder name>]
 set -eu

@@ -1,0 +1,71 @@
+#!/usr/bin/make -f
+# Qrec's .deb (packaging/deb/README.md). It builds in the unpacked vendored
+# source tarball (packaging/source-tarball.sh), with this folder as its
+# debian/: Cargo compiles the release `qrec` from vendor/, with no network,
+# against the distribution's GTK, libadwaita, GStreamer and GES, and
+# data/install.sh installs what goes with it, as in every package.
+# packaging/deb/build.sh runs it in an ubuntu:26.04 container and writes
+# debian/changelog first; by hand it runs the same way.
+
+include /usr/share/dpkg/pkg-info.mk
+include /usr/share/dpkg/buildopts.mk
+
+# Cargo's own files and the build stay in debian/ (debian/clean). The
+# jobs and the tests' threads are DEB_BUILD_OPTIONS' parallel=N.
+export CARGO_HOME = $(CURDIR)/debian/cargo-home
+export CARGO_TARGET_DIR = $(CURDIR)/debian/cargo-target
+export CARGO_BUILD_JOBS = $(or $(DEB_BUILD_OPTION_PARALLEL),1)
+export RUST_TEST_THREADS = $(CARGO_BUILD_JOBS)
+export CARGO_TERM_COLOR = never
+# The workspace's version, which the package's starts with (a build of
+# another commit than the release's adds +git<date>.<commit>).
+CARGO_VERSION := $(shell sed -n '/^\[workspace\.package\]/,/^\[/s/^version *= *"\([^"]*\)".*/\1/p' Cargo.toml)
+ROOT = $(CURDIR)/debian/qrec
+
+%:
+	dh $@
+
+# dh_clean deletes *.orig, *.bak and other leftovers throughout the tree,
+# dpkg-buildpackage's first step: in vendor/ they are the crates' own files
+# (each has a Cargo.toml.orig), which Cargo checks against their
+# .cargo-checksum.json.
+override_dh_clean:
+	dh_clean -Xvendor/
+
+# --frozen: Cargo.lock as it is, and every crate from vendor/ (the
+# tarball's .cargo/config.toml), never the network.
+override_dh_auto_build:
+	test "$(CARGO_VERSION)" = "$(firstword $(subst +, ,$(DEB_VERSION_UPSTREAM)))" || { \
+		echo "debian/changelog says $(DEB_VERSION_UPSTREAM), Cargo.toml $(CARGO_VERSION)" >&2; exit 1; }
+	cargo build --release --frozen --offline -p qrec
+
+# The pure core's tests, as the Nix package runs them: the others need a
+# session bus, devices and ffmpeg. DEB_BUILD_OPTIONS=nocheck skips them.
+override_dh_auto_test:
+ifeq (,$(filter nocheck,$(DEB_BUILD_OPTIONS)))
+	cargo test --release --frozen --offline -p qrec-core
+endif
+
+# The binary, then what data/install.sh installs for every package: the
+# desktop entry, the AppStream metadata, the icons and the GUI's fonts,
+# in /usr/share/qrec/fonts, where the window looks (<exe>/../share/qrec/
+# fonts). Its license texts go: debian/copyright, installed as
+# /usr/share/doc/qrec/copyright, holds them all, Debian's place for them.
+override_dh_auto_install:
+	install -D -m 755 $(CARGO_TARGET_DIR)/release/qrec $(ROOT)/usr/bin/qrec
+	sh data/install.sh $(ROOT)/usr
+	rm -r $(ROOT)/usr/share/licenses
+	desktop-file-validate $(ROOT)/usr/share/applications/com.rsensato.qrec.desktop
+	appstreamcli validate --no-net $(ROOT)/usr/share/metainfo/com.rsensato.qrec.metainfo.xml
+
+# Qrec's own changelog, as /usr/share/doc/qrec/changelog.gz.
+override_dh_installchangelogs:
+	dh_installchangelogs CHANGELOG.md
+
+# The release profile already leaves out the debug info: no -dbgsym package.
+override_dh_strip:
+	dh_strip --no-automatic-dbgsym
+
+# xz, not Ubuntu's default zstd, whose members Debian's lintian rejects.
+override_dh_builddeb:
+	dh_builddeb -- -Zxz

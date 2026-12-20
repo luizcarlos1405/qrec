@@ -3882,9 +3882,12 @@ fonts in `data/fonts/` against fonts.rs's `FILES` and `SHA256SUMS`, and
 installed byte for byte under a prefix with glob characters; the license
 folder name; the license metadata; README's from-source commands, each a
 list of `packaging/distros/` as it is; the doctor's install hints for
-Debian, Ubuntu and Arch, packages of their run lists) and `gui_smoke`'s
-packaged case (G§8.5: the seven sizes, the fonts and their OFL texts
-equal to `data/fonts/`'s, the licenses).
+Debian, Ubuntu and Arch, packages of their run lists; the .deb's
+`debian/control`, whose Depends and Recommends hold the apt run list and
+whose Build-Depends the apt build list, and its DEP-5 `debian/copyright`:
+each file's license, and license texts equal to the repository's) and
+`gui_smoke`'s packaged case (G§8.5: the seven sizes, the fonts and their
+OFL texts equal to `data/fonts/`'s, the licenses).
 
 ---
 

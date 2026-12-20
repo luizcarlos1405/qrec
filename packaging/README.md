@@ -1,6 +1,8 @@
 # Packaging
 
 - `appimage/`: the AppImage, built and tried in docker (its README).
+- `deb/`: the .deb for Ubuntu 26.04 and newer and Debian testing, built in
+  docker from the source tarball (its README).
 - `distros/`: the packages that build Qrec and that it runs with on Arch,
   Debian testing and Ubuntu 26.04, which README.md quotes, and `check.sh`,
   which builds and checks Qrec there in docker (its README).

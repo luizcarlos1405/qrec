@@ -11,7 +11,9 @@ parts come from others, under their own licenses, and ship with every package:
 `data/install.sh` installs the fonts and every license text. A package's
 license metadata therefore reads `GPL-3.0-or-later AND OFL-1.1 AND ISC AND
 MIT`: the AppStream metainfo's `project_license` and the Nix package's
-`meta.license`.
+`meta.license`. The .deb keeps these texts, Qrec's among them, in
+`/usr/share/doc/qrec/copyright` instead of `share/licenses`, as Debian does
+(`packaging/deb/debian/copyright`, where MIT is called Expat).
 
 Qrec links GTK 4, libadwaita, GStreamer, GES, GLib and their dependencies,
 which are under the LGPL-2.1-or-later or similar licenses, and it runs

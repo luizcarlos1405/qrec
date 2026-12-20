@@ -13,6 +13,9 @@
 //! README's "From source on Arch, Debian testing or Ubuntu 26.04" installs
 //! the package lists in `packaging/distros/`, each as it is there, and what
 //! the doctor tells those distributions to install is in their run lists.
+//! The .deb (`packaging/deb/debian`) asks for the apt run list's packages
+//! and builds with the apt build list's, and its DEP-5 copyright file gives
+//! each file the license the metadata names, with the repository's texts.
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -466,6 +469,15 @@ const DISTRO_LISTS: [(&str, &str); 4] = [
     ("apt-run.txt", "sudo apt install"),
 ];
 
+/// Whether `name` is one package's name: the characters Debian's and Arch's
+/// package names have.
+fn is_package_name(name: &str) -> bool {
+    name.starts_with(|c: char| c.is_ascii_lowercase() || c.is_ascii_digit())
+        && name
+            .bytes()
+            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b"+-.@_".contains(&b))
+}
+
 /// A package list's names, in order: one per line, `#` starting a comment
 /// that runs to the end of its line; blank lines don't count.
 fn list_packages(list: &Path) -> Vec<String> {
@@ -474,13 +486,8 @@ fn list_packages(list: &Path) -> Vec<String> {
         .map(|line| line.split_once('#').map_or(line, |(name, _)| name).trim())
         .filter(|name| !name.is_empty())
         .map(|name| {
-            // The characters Debian's and Arch's package names have.
-            let one = name.starts_with(|c: char| c.is_ascii_lowercase() || c.is_ascii_digit())
-                && name
-                    .bytes()
-                    .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b"+-.@_".contains(&b));
             assert!(
-                one,
+                is_package_name(name),
                 "{}: one package name per line, not {name:?}",
                 list.display()
             );
@@ -585,4 +592,390 @@ fn the_doctors_hints_name_packages_of_the_run_lists() {
         }
         assert!(named > 0, "the doctor names no {family:?} package");
     }
+}
+
+/// The .deb's packaging, `packaging/deb/debian/<name>`, which
+/// packaging/deb/build.sh makes the vendored tarball's `debian/`.
+fn deb_file(name: &str) -> PathBuf {
+    repo().join("packaging/deb/debian").join(name)
+}
+
+/// A field of a deb822 paragraph (debian/control, debian/copyright): its
+/// name, the rest of its first line, and its continuation lines, which
+/// start with a space or a tab: each without that first character, and
+/// `.` (an empty line in a text) as "".
+struct Field {
+    name: String,
+    value: String,
+    more: Vec<String>,
+}
+
+impl Field {
+    /// The value's lines, each trimmed, empty ones left out (Copyright's
+    /// holders, Files' patterns).
+    fn lines(&self) -> Vec<&str> {
+        std::iter::once(self.value.as_str())
+            .chain(self.more.iter().map(String::as_str))
+            .map(str::trim)
+            .filter(|line| !line.is_empty())
+            .collect()
+    }
+}
+
+/// A deb822 file's paragraphs, which blank lines part (`#` lines are
+/// comments).
+fn deb822(path: &Path) -> Vec<Vec<Field>> {
+    let text = fs::read_to_string(path).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
+    let mut paragraphs = Vec::new();
+    let mut paragraph: Vec<Field> = Vec::new();
+    for line in text.lines() {
+        if line.trim().is_empty() {
+            if !paragraph.is_empty() {
+                paragraphs.push(std::mem::take(&mut paragraph));
+            }
+        } else if line.starts_with('#') {
+            continue;
+        } else if let Some(more) = line.strip_prefix([' ', '\t']) {
+            let field = paragraph.last_mut().unwrap_or_else(|| {
+                panic!("{}: a continuation with no field: {line:?}", path.display())
+            });
+            let more = if more.trim() == "." { "" } else { more };
+            field.more.push(more.to_owned());
+        } else {
+            let (name, value) = line
+                .split_once(':')
+                .unwrap_or_else(|| panic!("{}: not `Field: value`: {line:?}", path.display()));
+            paragraph.push(Field {
+                name: name.to_owned(),
+                value: value.trim().to_owned(),
+                more: Vec::new(),
+            });
+        }
+    }
+    if !paragraph.is_empty() {
+        paragraphs.push(paragraph);
+    }
+    paragraphs
+}
+
+/// `paragraph`'s field `name`.
+fn field<'a>(paragraph: &'a [Field], name: &str) -> Option<&'a Field> {
+    paragraph.iter().find(|field| field.name == name)
+}
+
+/// A relation field's relations (`Depends: a, b (>= 1), c | d,`), each as
+/// written, its spaces squeezed: "a", "b (>= 1)", "c | d".
+fn relations(paragraph: &[Field], name: &str) -> Vec<String> {
+    let field = field(paragraph, name).unwrap_or_else(|| panic!("debian/control: no {name}"));
+    field
+        .lines()
+        .join(" ")
+        .split(',')
+        .map(|relation| relation.split_whitespace().collect::<Vec<_>>().join(" "))
+        .filter(|relation| !relation.is_empty())
+        .collect()
+}
+
+/// The apt run list's packages that the .deb recommends instead of
+/// depending on them: Qrec runs without them, with less (`wl-copy` keeps a
+/// copied frame after Qrec quits; the portal records screens on Wayland,
+/// with the backend the desktop brings).
+const DEB_RECOMMENDS: [&str; 2] = ["wl-clipboard", "xdg-desktop-portal"];
+
+/// What the .deb recommends besides the apt run list's packages: the VA-API
+/// drivers for Intel GPUs (i965 and the free iHD), which README's
+/// from-source section leaves to the reader, by GPU, and Ubuntu's desktop
+/// doesn't install.
+const DEB_RECOMMENDS_ALSO: [&str; 1] = ["va-driver-all"];
+
+/// The .deb asks for what README's apt run list installs
+/// (packaging/distros/apt-run.txt): debian/control's Depends names each of
+/// its packages but [`DEB_RECOMMENDS`] and the libraries Qrec links, which
+/// dpkg-shlibdeps puts in `${shlibs:Depends}` (packaging/deb/build.sh
+/// checks that the built .deb's Depends names them), and its Recommends are
+/// [`DEB_RECOMMENDS`] and [`DEB_RECOMMENDS_ALSO`]. Each relation is one
+/// package's name, once, so that they compare name for name. And the .deb
+/// builds with the apt build list's packages: each is one of its
+/// Build-Depends.
+#[test]
+fn the_debs_relations_are_the_apt_lists() {
+    let paragraphs = deb822(&deb_file("control"));
+    let [source, binary] = paragraphs.as_slice() else {
+        panic!("debian/control: a source paragraph and the binary one");
+    };
+    assert_eq!(
+        field(binary, "Package").map(|f| f.value.as_str()),
+        Some("qrec")
+    );
+    let mut depends = relations(binary, "Depends");
+    for substvar in ["${misc:Depends}", "${shlibs:Depends}"] {
+        let at = depends.iter().position(|relation| relation == substvar);
+        let at = at.unwrap_or_else(|| panic!("debian/control's Depends: no {substvar}"));
+        depends.remove(at);
+    }
+    let recommends = relations(binary, "Recommends");
+    let mut seen: Vec<&String> = Vec::new();
+    for relation in depends.iter().chain(&recommends) {
+        assert!(
+            is_package_name(relation) && !seen.contains(&relation),
+            "debian/control: {relation:?} isn't one package's name, or is there twice: \
+             Depends and Recommends are the run list's names, without versions"
+        );
+        seen.push(relation);
+    }
+
+    let dir = repo().join("packaging/distros");
+    let run = list_packages(&dir.join("apt-run.txt"));
+    let sorted = |names: Vec<&str>| {
+        let mut names: Vec<String> = names.into_iter().map(str::to_owned).collect();
+        names.sort();
+        names
+    };
+    for package in DEB_RECOMMENDS {
+        assert!(
+            run.iter().any(|name| name == package),
+            "{package} isn't in packaging/distros/apt-run.txt any more: the .deb needn't recommend it"
+        );
+    }
+    for package in DEB_RECOMMENDS_ALSO {
+        assert!(
+            !run.iter().any(|name| name == package),
+            "{package} is in packaging/distros/apt-run.txt now: it needs no exception"
+        );
+    }
+    let wanted = run
+        .iter()
+        .map(String::as_str)
+        .filter(|name| !name.starts_with("lib") && !DEB_RECOMMENDS.contains(name));
+    assert_eq!(
+        sorted(depends.iter().map(String::as_str).collect()),
+        sorted(wanted.collect()),
+        "debian/control's Depends (but the substvars) against packaging/distros/apt-run.txt's \
+         packages but the libraries and DEB_RECOMMENDS"
+    );
+    assert_eq!(
+        sorted(recommends.iter().map(String::as_str).collect()),
+        sorted(
+            DEB_RECOMMENDS
+                .into_iter()
+                .chain(DEB_RECOMMENDS_ALSO)
+                .collect()
+        ),
+        "debian/control's Recommends"
+    );
+
+    // `name (>= version)`: the name.
+    let build: Vec<String> = relations(source, "Build-Depends")
+        .iter()
+        .map(|relation| {
+            relation
+                .split([' ', '('])
+                .next()
+                .unwrap_or_default()
+                .to_owned()
+        })
+        .collect();
+    for package in list_packages(&dir.join("apt-build.txt")) {
+        assert!(
+            build.contains(&package),
+            "packaging/distros/apt-build.txt's {package} isn't one of debian/control's Build-Depends"
+        );
+    }
+}
+
+/// Whether DEP-5's file pattern matches `path`: `*` is any characters, `/`
+/// too, and `?` one; every other character is itself.
+fn dep5_matches(pattern: &[u8], path: &[u8]) -> bool {
+    match pattern.split_first() {
+        None => path.is_empty(),
+        Some((b'*', rest)) => (0..=path.len()).any(|at| dep5_matches(rest, &path[at..])),
+        Some((&wanted, rest)) => path
+            .split_first()
+            .is_some_and(|(&c, tail)| (wanted == b'?' || wanted == c) && dep5_matches(rest, tail)),
+    }
+}
+
+/// DEP-5's name for a license of [`LICENSES`]: its SPDX id, but Expat for
+/// MIT.
+fn dep5_name(spdx: &str) -> &str {
+    if spdx == "MIT" { "Expat" } else { spdx }
+}
+
+/// The license debian/copyright gives the crates in the tarball's vendor/:
+/// each crate's own, which it names without reproducing (THIRD-PARTY.md).
+const VENDORED_CRATES: &str = "vendored-crates";
+
+/// The GUI's icons that are Qrec's own art, not Lucide's
+/// (LICENSE-lucide.txt names them).
+const QREC_ICONS: [&str; 2] = ["qrec-record-symbolic.svg", "qrec-stop-symbolic.svg"];
+
+/// `text`'s words, one space apart.
+fn squeeze(text: &str) -> String {
+    text.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
+/// A debian/copyright paragraph's License: its first line, the license's
+/// name (or names, with `and` and `or`).
+fn license_of(paragraph: &[Field]) -> &str {
+    let license = field(paragraph, "License").expect("each paragraph's License");
+    &license.value
+}
+
+/// The Files paragraph that gives `file` its license: the last whose
+/// patterns match it, as DEP-5 has it.
+fn copyright_of<'a>(files: &[&'a Vec<Field>], file: &str) -> &'a [Field] {
+    let found = files.iter().rev().find(|paragraph| {
+        let patterns = field(paragraph, "Files").expect("Files").lines();
+        patterns
+            .iter()
+            .flat_map(|line| line.split_whitespace())
+            .any(|pattern| dep5_matches(pattern.as_bytes(), file.as_bytes()))
+    });
+    found.unwrap_or_else(|| panic!("debian/copyright: no Files paragraph for {file}"))
+}
+
+/// debian/copyright (DEP-5, /usr/share/doc/qrec/copyright: the .deb keeps
+/// its licenses there, not in share/licenses) gives each file of the
+/// tarball the .deb is built from the license [`LICENSES`] says, in DEP-5's
+/// names: Qrec's for its code and its art, the OFL for each font and its
+/// OFL text, with that text's copyright line, Lucide's ISC and Expat for
+/// the GUI's icons but Qrec's own, and the crates' own for vendor/.
+/// Every name used has one text, from the repository's own: the GPL's
+/// notice pointing at Debian's copy, Lucide's ISC and MIT texts, the fonts'
+/// OFL.
+#[test]
+fn the_debs_copyright_names_the_licenses() {
+    let path = deb_file("copyright");
+    let paragraphs = deb822(&path);
+    let (header, rest) = paragraphs.split_first().expect("debian/copyright's header");
+    assert_eq!(
+        field(header, "Format").map(|f| f.value.as_str()),
+        Some("https://www.debian.org/doc/packaging-manuals/copyright-format/1.0/")
+    );
+    let (files, texts): (Vec<&Vec<Field>>, Vec<&Vec<Field>>) = rest
+        .iter()
+        .partition(|paragraph| field(paragraph, "Files").is_some());
+    let license = |file: &str| license_of(copyright_of(&files, file));
+
+    let qrec = dep5_name(LICENSES[0].0);
+    for file in [
+        "Cargo.toml",
+        "crates/qrec-core/src/lib.rs",
+        "data/icons/hicolor/scalable/apps/com.rsensato.qrec.svg",
+        "data/fonts/SHA256SUMS",
+    ] {
+        assert_eq!(license(file), qrec, "{file}");
+    }
+
+    // Each font and its OFL text, with the copyright line that text starts
+    // with.
+    for file in FILES {
+        let text = format!("OFL-{}.txt", family(file));
+        let ofl = fs::read_to_string(repo().join("data/fonts").join(&text)).expect("the OFL text");
+        let first = ofl.lines().next().unwrap_or_default();
+        let holder = first.strip_prefix("Copyright ").unwrap_or(first);
+        for file in [file, text.as_str()] {
+            let found = copyright_of(&files, &format!("data/fonts/{file}"));
+            assert_eq!(license_of(found), "OFL-1.1", "data/fonts/{file}");
+            let copyright = field(found, "Copyright").expect("Copyright");
+            assert_eq!(copyright.lines(), [holder], "data/fonts/{file}");
+        }
+    }
+
+    // The GUI's icons: Lucide's, with its copyright lines, but Qrec's own.
+    let icons = "crates/qrec-gui/resources/icons";
+    let lucide = fs::read_to_string(repo().join(icons).join("LICENSE-lucide.txt"))
+        .expect("LICENSE-lucide.txt");
+    for own in QREC_ICONS {
+        assert!(
+            lucide.contains(own),
+            "LICENSE-lucide.txt doesn't call {own} Qrec's"
+        );
+    }
+    let actions = repo().join(icons).join("scalable/actions");
+    for svg in names(&actions) {
+        let file = format!("{icons}/scalable/actions/{svg}");
+        let found = copyright_of(&files, &file);
+        if QREC_ICONS.contains(&svg.as_str()) {
+            assert_eq!(license_of(found), qrec, "{file}");
+        } else {
+            assert_eq!(license_of(found), "ISC and Expat", "{file}");
+            for holder in field(found, "Copyright").expect("Copyright").lines() {
+                assert!(
+                    lucide.contains(&format!("Copyright (c) {holder}")),
+                    "{file}: LICENSE-lucide.txt has no `Copyright (c) {holder}`"
+                );
+            }
+        }
+    }
+    // vendor/: the crates the tarball adds, each under its own license.
+    let crate_file = "vendor/libc-0.2.0/src/lib.rs";
+    assert_eq!(license(crate_file), VENDORED_CRATES, "{crate_file}");
+
+    // The names the Files paragraphs use, each with one text.
+    let mut used: Vec<&str> = files
+        .iter()
+        .flat_map(|paragraph| license_of(paragraph).split(" and "))
+        .flat_map(|names| names.split(" or "))
+        .collect();
+    used.sort_unstable();
+    used.dedup();
+    let mut wanted: Vec<&str> = LICENSES
+        .iter()
+        .map(|(spdx, _)| dep5_name(spdx))
+        .chain([VENDORED_CRATES])
+        .collect();
+    wanted.sort_unstable();
+    assert_eq!(used, wanted, "the licenses debian/copyright uses");
+    let mut given: Vec<&str> = texts
+        .iter()
+        .map(|paragraph| license_of(paragraph))
+        .collect();
+    given.sort_unstable();
+    assert_eq!(given, wanted, "one text for each license used");
+
+    let text = |name: &str| -> Vec<String> {
+        let found = texts.iter().find(|paragraph| license_of(paragraph) == name);
+        let found = found.unwrap_or_else(|| panic!("debian/copyright: no {name} text"));
+        let license = field(found, "License").expect("License");
+        license
+            .more
+            .iter()
+            .map(|line| line.trim_end().to_owned())
+            .collect()
+    };
+    let gpl = squeeze(&text(qrec).join(" "));
+    for wanted in [
+        "either version 3 of the License, or (at your option) any later version.",
+        "\"/usr/share/common-licenses/GPL-3\"",
+    ] {
+        assert!(gpl.contains(wanted), "the {qrec} text: no {wanted}");
+    }
+    for name in ["ISC", "Expat"] {
+        let given = squeeze(&text(name).join(" "));
+        assert!(
+            given.len() > 400 && squeeze(&lucide).contains(&given),
+            "the {name} text isn't LICENSE-lucide.txt's"
+        );
+    }
+    for file in FILES {
+        let path = repo().join(format!("data/fonts/OFL-{}.txt", family(file)));
+        let ofl = fs::read_to_string(&path).expect("the OFL text");
+        let license: Vec<String> = ofl
+            .lines()
+            .skip_while(|line| !line.starts_with("SIL OPEN FONT LICENSE Version 1.1"))
+            .map(|line| line.trim_end().to_owned())
+            .collect();
+        assert!(license.len() > 80, "{}: no OFL 1.1", path.display());
+        assert_eq!(
+            text("OFL-1.1"),
+            license,
+            "the OFL-1.1 text isn't {}'s",
+            path.display()
+        );
+    }
+    assert!(
+        !text(VENDORED_CRATES).is_empty(),
+        "debian/copyright: the vendored crates' text"
+    );
 }
