@@ -40,7 +40,7 @@ URUNTIME_SQUASHFS_LITE_SHA256=32c6024a14ff375749ee3bed3330c1586a6dd2bfeddbbd7cea
 DEBLOATED_URL=https://github.com/pkgforge-dev/archlinux-pkgs-debloated/releases/download/continuous
 # Bump when the builder changes (PACKAGES, DEBLOATED, prepare_builder): the
 # local image's tag names it. CI's cache of the image is keyed on those
-# definitions themselves (.github/workflows/appimage.yml).
+# definitions themselves (.github/workflows/packages.yml).
 BUILDER_REVISION=${BUILDER_REVISION:-2}
 
 # What the builder installs. qsv, msdk and hip are separate Arch packages and

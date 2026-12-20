@@ -61,7 +61,7 @@ archive (2 GB installed), and a cold `cargo build` adds about 4 minutes.
 `ARCH_SNAPSHOT=YYYY/MM/DD` picks another archive day (and makes a new builder
 image). A change to the builder itself (`PACKAGES`, `DEBLOATED`,
 `prepare_builder`) bumps `BUILDER_REVISION`, the tag's `r2`. CI
-(`.github/workflows/appimage.yml`) keys its cached builder image on those
+(`.github/workflows/packages.yml`) keys its cached builder image on those
 definitions in `build.sh`, so editing the rest of the script reuses it.
 
 ## Try it

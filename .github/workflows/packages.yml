@@ -1,9 +1,11 @@
-# Builds Qrec's AppImage (packaging/appimage/README.md) and tries it on
-# Ubuntu 24.04, Debian 13, Fedora and Arch in containers. The AppImage, its
-# checksum and its package list are the run's artifacts; for a v* tag they
-# also go to that tag's GitHub release, a draft with CHANGELOG.md's notes
-# when the job makes it.
-name: AppImage
+# Builds and tries the packages a release attaches. They share this
+# workflow so that a single release job uploads them all, and two jobs
+# never both make a draft for one tag. For now the only one is the AppImage
+# (packaging/appimage/README.md), tried on Ubuntu 24.04, Debian 13, Fedora
+# and Arch in containers. The AppImage, its checksum and its package list
+# are the run's artifacts; for a v* tag they also go to that tag's GitHub
+# release, a draft with CHANGELOG.md's notes when the job makes it.
+name: Packages
 
 on:
   push:
@@ -15,7 +17,7 @@ on:
       - "packaging/appimage/**"
       - "Cargo.toml"
       - "Cargo.lock"
-      - ".github/workflows/appimage.yml"
+      - ".github/workflows/packages.yml"
   pull_request:
     paths:
       - "crates/**"
@@ -23,11 +25,11 @@ on:
       - "packaging/appimage/**"
       - "Cargo.toml"
       - "Cargo.lock"
-      - ".github/workflows/appimage.yml"
+      - ".github/workflows/packages.yml"
   workflow_dispatch:
 
 concurrency:
-  group: appimage-${{ github.ref }}
+  group: packages-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
