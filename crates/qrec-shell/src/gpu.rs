@@ -65,7 +65,11 @@
 //! `/proc/self/task` and refuses to touch the environment once another
 //! thread exists, so call it first thing in `main()`. The report is kept for
 //! `qrec doctor` ([`startup_report`]), and the host's and the window's logs
-//! print it once they are set up ([`log_startup_report`]). After its first
+//! print it once they are set up ([`log_startup_report`]). Each variable it
+//! sets is first recorded as it was, raw bytes or unset ([`EnvRestore`],
+//! [`startup_restores`]): the window gives those values back to the apps it
+//! starts for the user and to a Qrec it starts as a new process, which
+//! decides its own from the user's (A§8.10). After its first
 //! frame the window logs how it draws, GL's strings read through the
 //! libepoxy GTK loaded ([`current_gl_strings`]), and warns when that is
 //! software GL on the Mesa EGL Qrec pinned ([`GpuReport::egl_pin`]).
@@ -698,6 +702,51 @@ pub struct EnvChange {
     pub value: String,
     /// The inherited value it replaces.
     pub previous: Option<String>,
+}
+
+/// A variable this process's startup set, as it was before (A§8.10): what
+/// a program Qrec starts for the user gets back ([`startup_restores`]).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct EnvRestore {
+    pub key: String,
+    /// Its value before; `None` when it wasn't set. Raw bytes, so an empty
+    /// or non-UTF-8 value comes back as it was ([`EnvChange::previous`]
+    /// drops both).
+    pub original: Option<OsString>,
+}
+
+/// What undoes `changes`: each key they set, once, in their order, with
+/// its value in the environment as it was before them (`before`).
+pub fn env_restores(
+    changes: &[EnvChange],
+    before: &dyn Fn(&str) -> Option<OsString>,
+) -> Vec<EnvRestore> {
+    let mut restores: Vec<EnvRestore> = Vec::new();
+    for change in changes {
+        if !restores.iter().any(|r| r.key == change.key) {
+            restores.push(EnvRestore {
+                key: change.key.clone(),
+                original: before(&change.key),
+            });
+        }
+    }
+    restores
+}
+
+/// `command` gets the values `restores` give back: each variable set to
+/// its original, or removed when it had none (Qrec starting Qrec as a new
+/// process, which decides its own variables from the user's).
+pub fn restore_startup_env(command: &mut std::process::Command, restores: &[EnvRestore]) {
+    for restore in restores {
+        match &restore.original {
+            Some(value) => {
+                command.env(&restore.key, value);
+            }
+            None => {
+                command.env_remove(&restore.key);
+            }
+        }
+    }
 }
 
 /// What [`plan_gpu_env`] decided.
@@ -1461,6 +1510,16 @@ pub fn startup_report() -> Option<&'static GpuReport> {
     STARTUP_REPORT.get()
 }
 
+static STARTUP_RESTORES: OnceLock<Vec<EnvRestore>> = OnceLock::new();
+
+/// What undoes the variables [`prepare_gpu_env`] set in this process,
+/// whichever step planned them (the GPU's, GStreamer's registry and effect
+/// paths, the plugin folders' copies): empty when it set none. The window
+/// gives them back to the programs it starts for the user (A§8.10).
+pub fn startup_restores() -> &'static [EnvRestore] {
+    STARTUP_RESTORES.get().map_or(&[], Vec::as_slice)
+}
+
 /// Logs the startup report's lines ("gpu: set GDK_DISABLE=vulkan"), for a
 /// process whose log is set up: [`prepare_gpu_env`] runs before any.
 pub fn log_startup_report() {
@@ -1584,7 +1643,10 @@ pub fn prepare_gpu_env(inputs: &GpuInputs) -> GpuReport {
     changes.extend(plugins.changes);
     notes.extend(plugins.notes);
     let applied = match apply_changes(&changes, threads) {
-        Ok(()) => true,
+        Ok(restores) => {
+            let _ = STARTUP_RESTORES.set(restores);
+            true
+        }
         Err(note) => {
             notes.push(note);
             false
@@ -1610,21 +1672,23 @@ pub fn prepare_gpu_env(inputs: &GpuInputs) -> GpuReport {
     report
 }
 
-/// Sets `changes` when `threads` says the process is single-threaded;
+/// Sets `changes` when `threads` says the process is single-threaded, and
+/// returns what undoes them, read just before ([`env_restores`]);
 /// otherwise changes nothing and says why.
-fn apply_changes(changes: &[EnvChange], threads: Option<usize>) -> Result<(), String> {
+fn apply_changes(changes: &[EnvChange], threads: Option<usize>) -> Result<Vec<EnvRestore>, String> {
     if changes.is_empty() {
-        return Ok(());
+        return Ok(Vec::new());
     }
     match threads {
         Some(1) => {
+            let restores = env_restores(changes, &|key| std::env::var_os(key));
             for change in changes {
                 // SAFETY: the process has exactly one thread (checked by the
                 // caller just before), so no other thread can read or write
                 // the environment concurrently.
                 unsafe { std::env::set_var(&change.key, &change.value) };
             }
-            Ok(())
+            Ok(restores)
         }
         other => Err(format!(
             "the GPU variables were not set: the process already runs {} threads",
@@ -4437,7 +4501,7 @@ mod tests {
         assert!(err.contains("already runs 3 threads"), "{err}");
         let err = apply_changes(std::slice::from_ref(&change), None).unwrap_err();
         assert!(err.contains("unknown number"), "{err}");
-        assert_eq!(apply_changes(&[], Some(3)), Ok(()));
+        assert_eq!(apply_changes(&[], Some(3)), Ok(Vec::new()));
         assert!(std::env::var_os("QREC_GPU_TEST_NEVER_SET").is_none());
         // Test binaries run several threads.
         assert!(thread_count().unwrap() > 1);
@@ -4467,6 +4531,289 @@ mod tests {
         );
         assert_eq!(report.applied, report.changes.is_empty(), "{report:?}");
         assert!(startup_report().is_some());
+        // Nothing was set, so nothing is given back to what the process
+        // starts.
+        assert!(startup_restores().is_empty());
+    }
+
+    /// Bytes as `std::env::var_os` gives them, UTF-8 or not.
+    fn raw(bytes: &[u8]) -> OsString {
+        std::os::unix::ffi::OsStringExt::from_vec(bytes.to_vec())
+    }
+
+    fn set(key: &str, value: &str) -> EnvChange {
+        EnvChange {
+            key: key.into(),
+            value: value.into(),
+            previous: None,
+        }
+    }
+
+    /// Each key once, where the changes first name it, with its value from
+    /// before them: an empty value and an unset one stay apart, and bytes
+    /// that aren't UTF-8 come back as they were.
+    #[test]
+    fn env_restores_keep_each_keys_first_value() {
+        let before: BTreeMap<&str, OsString> = [
+            ("A", OsString::from("user")),
+            ("EMPTY", OsString::new()),
+            ("RAW", raw(b"/home/me/\xffladspa")),
+        ]
+        .into();
+        let read = |key: &str| before.get(key).cloned();
+        let changes = [
+            set("A", "1"),
+            set("B", "2"),
+            set("EMPTY", "x"),
+            set("A", "3"),
+            set("RAW", ""),
+            set("B", ""),
+        ];
+        let restores = env_restores(&changes, &read);
+        let got: Vec<(&str, Option<&OsStr>)> = restores
+            .iter()
+            .map(|r| (r.key.as_str(), r.original.as_deref()))
+            .collect();
+        let bytes = raw(b"/home/me/\xffladspa");
+        assert_eq!(
+            got,
+            [
+                ("A", Some(OsStr::new("user"))),
+                ("B", None),
+                ("EMPTY", Some(OsStr::new(""))),
+                ("RAW", Some(bytes.as_os_str())),
+            ]
+        );
+        assert!(env_restores(&[], &read).is_empty());
+    }
+
+    /// The startup's own plans, set over an environment and then undone by
+    /// their restores, give it back byte for byte (A§8.10): the window's
+    /// pins next to an NVIDIA GPU, the Vulkan ones included, GStreamer's
+    /// registry and effect paths, and the plugin path variables that put a
+    /// copy without the GPU probers in place of a folder. Each comes back
+    /// as it was: unset (`GST_PLUGIN_SYSTEM_PATH_1_0`, whose list came from
+    /// the unsuffixed variable, which no change touches), empty
+    /// (`VK_ICD_FILENAMES`, which the plan reads as unset) or not UTF-8
+    /// (`LADSPA_PATH`, which the plan can't read), where
+    /// `EnvChange::previous` says `None` for the last two.
+    #[test]
+    fn the_startup_restores_give_back_every_variable_it_set() {
+        let before: BTreeMap<String, OsString> = [
+            ("XDG_CACHE_HOME", OsString::from("/home/me/.cache")),
+            ("XDG_RUNTIME_DIR", "/run/user/1000".into()),
+            (LIBVA_DRIVER_NAME, "radeonsi".into()),
+            (VK_ICD_FILENAMES, OsString::new()),
+            ("LADSPA_PATH", raw(b"/home/me/\xffladspa")),
+            (gst_plugins::PLUGIN_PATH, "/opt/gst".into()),
+            ("GST_PLUGIN_SYSTEM_PATH", "/usr/lib/gstreamer-1.0".into()),
+        ]
+        .map(|(key, value)| (key.to_owned(), value))
+        .into();
+        // What the plans read (`std::env::var`): bytes that aren't UTF-8
+        // read as unset.
+        let env = |key: &str| {
+            before
+                .get(key)
+                .and_then(|value| value.to_str())
+                .map(str::to_owned)
+        };
+        let nodes = [
+            node(128, Some(VENDOR_NVIDIA)),
+            node(129, Some(VENDOR_INTEL)),
+        ];
+        let intel = effective_va_device(None, None, &nodes).unwrap();
+        let gpu = plan_gpu_env(&GpuEnvInputs {
+            choice: Some(&intel),
+            nodes: &nodes,
+            for_gui: true,
+            env: &env,
+            mesa_egl_vendor: Some(
+                "/run/opengl-driver/share/glvnd/egl_vendor.d/50_mesa.json".into(),
+            ),
+            vulkan_icd: Some("/run/opengl-driver/share/vulkan/icd.d/intel_icd.x86_64.json".into()),
+            va_driver: Some(DRIVER_IHD),
+            appdir: None,
+            access: &[],
+            cards: &[],
+        });
+        let gst = plan_gst_env(&env);
+        let folder = |names: &[&str]| gst_plugins::Folder {
+            ino: 7,
+            names: names.iter().map(OsString::from).collect(),
+        };
+        let list = |path: &Path| match path.to_str()? {
+            "/opt/gst" => Some(folder(&["libgstmine.so", "libgstvulkan.so"])),
+            "/usr/lib/gstreamer-1.0" => {
+                Some(folder(&["libgstcoreelements.so", "libgstnvcodec.so"]))
+            }
+            _ => None,
+        };
+        let plugins = gst_plugins::prepare_with(
+            &gst_plugins::FilterInputs {
+                env: &env,
+                libgstreamer_dir: None,
+                list: &list,
+            },
+            false,
+        );
+        // Merged as `prepare_gpu_env` merges them.
+        let changes: Vec<EnvChange> = gpu
+            .changes
+            .into_iter()
+            .chain(gst.changes)
+            .chain(plugins.changes)
+            .collect();
+        let keys: Vec<&str> = changes.iter().map(|c| c.key.as_str()).collect();
+        assert_eq!(
+            keys,
+            [
+                LIBVA_DRIVER_NAME,
+                EGL_VENDOR_FILES,
+                VK_DRIVER_FILES,
+                VK_ICD_FILENAMES,
+                GDK_DISABLE,
+                GST_REGISTRY,
+                "LV2_PATH",
+                "LADSPA_PATH",
+                "FREI0R_PATH",
+                gst_plugins::PLUGIN_PATH,
+                gst_plugins::PLUGIN_SYSTEM_PATH,
+            ]
+        );
+        let previous = |key: &str| {
+            changes
+                .iter()
+                .find(|c| c.key == key)
+                .and_then(|c| c.previous.clone())
+        };
+        assert_eq!(
+            (previous(VK_ICD_FILENAMES), previous("LADSPA_PATH")),
+            (None, None)
+        );
+
+        let restores = env_restores(&changes, &|key| before.get(key).cloned());
+        let restored: Vec<&str> = restores.iter().map(|r| r.key.as_str()).collect();
+        assert_eq!(restored, keys);
+        let original = |key: &str| {
+            restores
+                .iter()
+                .find(|r| r.key == key)
+                .map(|r| r.original.clone())
+        };
+        assert_eq!(original(gst_plugins::PLUGIN_SYSTEM_PATH), Some(None));
+        assert_eq!(
+            original(gst_plugins::PLUGIN_PATH),
+            Some(Some("/opt/gst".into()))
+        );
+        assert_eq!(original(VK_DRIVER_FILES), Some(None));
+        assert_eq!(original(VK_ICD_FILENAMES), Some(Some(OsString::new())));
+        assert_eq!(
+            original("LADSPA_PATH"),
+            Some(Some(raw(b"/home/me/\xffladspa")))
+        );
+        assert_eq!(original(LIBVA_DRIVER_NAME), Some(Some("radeonsi".into())));
+        assert_eq!(original("GST_PLUGIN_SYSTEM_PATH"), None);
+
+        let mut after = before.clone();
+        for change in &changes {
+            after.insert(change.key.clone(), OsString::from(&change.value));
+        }
+        assert_ne!(after, before);
+        for restore in &restores {
+            match &restore.original {
+                Some(value) => after.insert(restore.key.clone(), value.clone()),
+                None => after.remove(&restore.key),
+            };
+        }
+        assert_eq!(after, before);
+    }
+
+    /// A process Qrec starts as Qrec (the picker's `exec` of a project)
+    /// gets the originals back: each set as it was, raw and empty values
+    /// too, or removed where there was none.
+    #[test]
+    fn restore_startup_env_sets_and_removes() {
+        let mut command = std::process::Command::new("true");
+        restore_startup_env(
+            &mut command,
+            &[
+                EnvRestore {
+                    key: "QREC_A".into(),
+                    original: Some("1".into()),
+                },
+                EnvRestore {
+                    key: "QREC_B".into(),
+                    original: None,
+                },
+                EnvRestore {
+                    key: "QREC_C".into(),
+                    original: Some(raw(b"\xff")),
+                },
+                EnvRestore {
+                    key: "QREC_D".into(),
+                    original: Some(OsString::new()),
+                },
+            ],
+        );
+        let byte = raw(b"\xff");
+        let envs: Vec<(&OsStr, Option<&OsStr>)> = command.get_envs().collect();
+        assert_eq!(
+            envs,
+            [
+                (OsStr::new("QREC_A"), Some(OsStr::new("1"))),
+                (OsStr::new("QREC_B"), None),
+                (OsStr::new("QREC_C"), Some(byte.as_os_str())),
+                (OsStr::new("QREC_D"), Some(OsStr::new(""))),
+            ]
+        );
+    }
+
+    mod restores {
+        use std::collections::{BTreeMap, BTreeSet};
+        use std::ffi::OsString;
+
+        use proptest::prelude::*;
+
+        use super::super::{EnvChange, env_restores};
+
+        proptest! {
+            #![proptest_config(ProptestConfig::with_cases(256))]
+
+            /// Whatever the environment held, empty values included, and
+            /// whatever the changes set, in any order and as many times:
+            /// setting them, then their restores, gives it back, and each
+            /// key they set is restored once.
+            #[test]
+            fn restores_give_back_the_starting_environment(
+                before in proptest::collection::btree_map(
+                    "[A-D]", proptest::option::of("[a-z:/]{0,6}"), 0..4),
+                changes in proptest::collection::vec(("[A-D]", "[a-z:/]{0,6}"), 0..8),
+            ) {
+                let start: BTreeMap<String, OsString> = before
+                    .into_iter()
+                    .filter_map(|(key, value)| Some((key, OsString::from(value?))))
+                    .collect();
+                let changes: Vec<EnvChange> = changes
+                    .into_iter()
+                    .map(|(key, value)| EnvChange { key, value, previous: None })
+                    .collect();
+                let restores = env_restores(&changes, &|key| start.get(key).cloned());
+                let mut env = start.clone();
+                for change in &changes {
+                    env.insert(change.key.clone(), OsString::from(&change.value));
+                }
+                for restore in &restores {
+                    match &restore.original {
+                        Some(value) => env.insert(restore.key.clone(), value.clone()),
+                        None => env.remove(&restore.key),
+                    };
+                }
+                prop_assert_eq!(&env, &start);
+                let keys: BTreeSet<&str> = changes.iter().map(|c| c.key.as_str()).collect();
+                prop_assert_eq!(restores.len(), keys.len());
+            }
+        }
     }
 
     #[test]

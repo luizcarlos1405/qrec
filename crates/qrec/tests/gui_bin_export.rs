@@ -1,9 +1,10 @@
 //! WP7's cases (docs/GUI.md G§7 WP7, G§8.4) in a nested headless sway: the
-//! S14 bin with its selection, keys, preview and drag; the export panel's
-//! setup (S15a, S15c), running (S15b, passive), done (S16), failed (S17);
-//! the S16b toast; a CLI export in the panel; the overwrite modal and a
-//! refused path (D-24); the S18 purge from the bin. Each checks its
-//! regions, labels and hints, the a11y walk and no panic, and leaves a
+//! S14 bin with its selection, keys, preview and drag, and the app its Open
+//! log starts (A§8.10's environment); the export panel's setup (S15a,
+//! S15c), running (S15b, passive), done (S16), failed (S17); the S16b
+//! toast; a CLI export in the panel; the overwrite modal and a refused
+//! path (D-24); the S18 purge from the bin. Each checks its regions,
+//! labels and hints, the a11y walk and no panic, and leaves a
 //! `-compare.png` next to its approved frame for the eye.
 //!
 //! `cargo test -p qrec --test gui_bin_export -- --ignored --test-threads=1`
@@ -16,7 +17,9 @@
 mod fail_ffmpeg;
 mod gui_support;
 
+use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
+use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::thread;
@@ -672,6 +675,166 @@ fn the_bin_opens_at_start_without_sliding() {
     );
     assert_clean(&mut nested);
     close(&mut nested);
+}
+
+/// What the window starts with in `LADSPA_PATH`, which its startup empties
+/// (A§8.10).
+const LADSPA: &str = "/qrec-w19/ladspa";
+
+/// The stand-in app's desktop file ([`install_opener`]).
+const OPENER_DESKTOP: &str = "qrec-test-opener.desktop";
+
+/// A§8.10: take 9's "Open log" starts the log's app with the environment
+/// the window started with, not with the GPU and GStreamer variables its
+/// startup set. The nested bus has no portal, so the window says so and
+/// opens the file itself, through GIO; the app is a stand-in
+/// ([`install_opener`]) that writes down the file it was given and the
+/// environment it was started with. Every variable the window's log says
+/// its startup set comes to the app as the window had it at its start
+/// (`/proc/<pid>/environ`), `LADSPA_PATH` among them, or not at all where
+/// the window had none.
+#[test]
+#[ignore = "needs a nested compositor (sway, grim, wtype): G§8.4"]
+fn open_log_starts_the_app_with_the_windows_starting_environment() {
+    let mut nested = Nested::start(AREA, "bin-open-log", Options::default());
+    let project = fixture(
+        &nested,
+        "rust-traits-talk",
+        DesignVariant::Base,
+        Some(bin_ui()),
+    );
+    let opener = install_opener(&nested);
+    open(
+        &mut nested,
+        &project,
+        launch().with_env("LADSPA_PATH", LADSPA),
+    );
+    click(&mut nested, "bin-open-log");
+    let written = opener.join("opened.env");
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while !written.exists() {
+        assert!(
+            Instant::now() < deadline,
+            "Open log started no app: {}",
+            nested.window(0).gui_log()
+        );
+        thread::sleep(Duration::from_millis(100));
+    }
+    let gui = nested.window(0);
+    let log = gui.gui_log();
+    assert!(
+        log.contains(
+            "desktop: Qrec opens files itself, with the environment it started with \
+             (org.freedesktop.portal.Desktop isn't activatable on the session bus)"
+        ),
+        "the window decides how files open: {log}"
+    );
+    assert!(
+        log.contains(&format!("gpu: set LADSPA_PATH= (was {LADSPA})")),
+        "the window's startup empties LADSPA_PATH: {log}"
+    );
+    let file = fs::read_to_string(opener.join("opened.file")).expect("the opened file");
+    assert_eq!(
+        Path::new(&file),
+        project.join("takes/take-0009/recorder.log")
+    );
+    let started = environ(
+        &fs::read(format!("/proc/{}/environ", gui.pid())).expect("the window's environment"),
+    );
+    let got = environ(&fs::read(&written).expect("the app's environment"));
+    let shown = |value: Option<&Vec<u8>>| value.map(|v| String::from_utf8_lossy(v).into_owned());
+    assert_eq!(
+        shown(got.get("GIO_LAUNCHED_DESKTOP_FILE")).map(PathBuf::from),
+        Some(
+            nested
+                .env
+                .data_home()
+                .join("applications")
+                .join(OPENER_DESKTOP)
+        ),
+        "GIO started the stand-in"
+    );
+    assert_eq!(shown(got.get("LADSPA_PATH")).as_deref(), Some(LADSPA));
+    let set: BTreeSet<&str> = log
+        .lines()
+        .filter_map(|line| line.split_once("gpu: set ")?.1.split_once('='))
+        .map(|(key, _)| key)
+        .collect();
+    for key in set {
+        assert!(
+            got.get(key) == started.get(key),
+            "{key}: the app got {:?}, the window started with {:?}",
+            shown(got.get(key)),
+            shown(started.get(key))
+        );
+    }
+    assert_clean(&mut nested);
+    close(&mut nested);
+}
+
+/// The app for logs and text files in `nested`'s env: `opener/open.sh` in
+/// its home writes the file it was given to `opened.file`, then the
+/// environment it was started with to `opened.env` (`/proc/<pid>/environ`,
+/// as exec gave it; renamed into place). Its desktop file is in the env's
+/// `$XDG_DATA_HOME/applications`, the defaults naming it in its
+/// `$XDG_CONFIG_HOME/mimeapps.list`: GLib reads that list before the
+/// system's (`/etc/xdg/mimeapps.list`, which NixOS writes from
+/// `xdg.mime.defaultApplications`), so a default editor never opens here.
+/// Returns the folder it writes in.
+fn install_opener(nested: &Nested) -> PathBuf {
+    let dir = nested.env.home().join("opener");
+    fs::create_dir_all(&dir).expect("the opener's folder");
+    let script = dir.join("open.sh");
+    let at = dir.display();
+    fs::write(
+        &script,
+        format!(
+            "#!/bin/sh\n\
+             printf '%s' \"$1\" > '{at}/opened.file'\n\
+             cat /proc/$$/environ > '{at}/opened.part' && mv '{at}/opened.part' '{at}/opened.env'\n"
+        ),
+    )
+    .expect("the opener");
+    fs::set_permissions(&script, fs::Permissions::from_mode(0o755)).expect("chmod the opener");
+    let apps = nested.env.data_home().join("applications");
+    fs::create_dir_all(&apps).expect("the applications folder");
+    let types = ["text/x-log", "text/plain", "application/octet-stream"];
+    fs::write(
+        apps.join(OPENER_DESKTOP),
+        format!(
+            "[Desktop Entry]\nType=Application\nName=Qrec test opener\nExec=\"{}\" %f\n\
+             MimeType={};\n",
+            script.display(),
+            types.join(";")
+        ),
+    )
+    .expect("the opener's desktop file");
+    let defaults: String = types
+        .iter()
+        .map(|t| format!("{t}={OPENER_DESKTOP}\n"))
+        .collect();
+    fs::write(
+        nested.env.config_home().join("mimeapps.list"),
+        format!("[Default Applications]\n{defaults}"),
+    )
+    .expect("mimeapps.list");
+    dir
+}
+
+/// A process's environment as exec gave it (`KEY=value`, NUL-separated,
+/// as `/proc/<pid>/environ` has it), raw, by key.
+fn environ(bytes: &[u8]) -> BTreeMap<String, Vec<u8>> {
+    bytes
+        .split(|b| *b == 0)
+        .filter_map(|entry| {
+            let eq = entry.iter().position(|b| *b == b'=')?;
+            let (key, value) = entry.split_at(eq);
+            Some((
+                String::from_utf8_lossy(key).into_owned(),
+                value[1..].to_vec(),
+            ))
+        })
+        .collect()
 }
 
 /// S14 at `QREC_TEST_SCALE=2` (G§8.4 scale runs).

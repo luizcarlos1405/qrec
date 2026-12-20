@@ -66,6 +66,15 @@
   copy) or what it left alone because you had set it; only
   `qrec --json doctor` did. It lists them now, under the VA-API device
   line, as the window's Copy report does.
+- On a desktop where no portal opens files (no xdg-desktop-portal, or one
+  without its OpenURI part), the app Qrec opened a file in (Open file,
+  Open log, `keys.toml`) inherited the GPU and GStreamer settings Qrec
+  makes for itself: its VA-API, EGL and Vulkan drivers, its GStreamer
+  registry, and empty LV2, LADSPA and frei0r paths. The app now gets the
+  environment Qrec started with. So do a project opened from the project
+  picker and a picker opened from a window, which then make their own
+  settings from yours. Where a portal opens files, it starts the app in
+  your session's environment, as before.
 
 ## 0.2.1 (2026-11-17)
 

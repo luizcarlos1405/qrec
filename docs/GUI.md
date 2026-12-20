@@ -763,7 +763,11 @@ pub enum SettingsPage { Appearance, Recording, Project, Autocut, Keyboard }
   announcement (`announce (polite): …`) and test mode keeps them for
   `local`'s `announcements`.
 - **`UiAction`** (`desktop.rs`, WP0b):
-  - `OpenPath` → `gtk::FileLauncher::launch`;
+  - `OpenPath` → `gtk::FileLauncher::launch` where GTK hands the file to
+    the desktop's OpenURI portal, else
+    `gio::AppInfo::launch_default_for_uri_async` with
+    `desktop::launch_context`: the app gets the environment Qrec started
+    with (G§3.13, A§8.10);
   - `RevealPath` → `gtk::FileLauncher::open_containing_folder`;
   - `CopyText` → `gdk::Clipboard::set_text`;
   - `CopyImage` → the PNG read and decoded on `qrec-gui-io`, then put on
@@ -1607,6 +1611,20 @@ time; A§8.7 rules for every child).
   `10_nvidia.json`), which Qrec leaves alone, is the way out. S23's Copy
   report has both under its session line (`renderer::seen`,
   `DoctorReport::to_text_with`).
+- What the window starts for the user gets the environment Qrec started
+  with: each variable `main()` set back to its value before, or unset
+  (`gpu::startup_restores`, A§8.10). Open file keeps GTK's `FileLauncher`
+  where GTK hands the file to the desktop's OpenURI portal, which starts
+  the app in the session's environment; the window asks the session bus
+  once, without blocking (`desktop::Opener`; Flatpak always takes the
+  portal), and logs the answer ("desktop: files open through the desktop's
+  OpenURI portal (…)" or "desktop: Qrec opens files itself, with the
+  environment it started with (…)"). Elsewhere it launches the file's
+  default app through GIO with `desktop::launch_context`. A Qrec it starts
+  (the picker's project window, a window's picker, G§4.12) gets the same
+  values back. The nested bus has no portal, so the GUI cases take GIO's
+  way: `gui_bin_export`'s Open log case checks the app's environment with
+  a stand-in desktop file in the env's `XDG_DATA_HOME`.
 - Nothing may start a thread before `prepare_gpu_env`, which runs first in
   `main`.
 - Check with an strace of the GUI start
@@ -3588,9 +3606,9 @@ What `qrec` shows with nothing to open (SPEC §4.4). `Shell::gui` decides: `--pr
 
 **Design.** It was built from X2's shell (the minimal header `Xba2H`, the storybook title) and S21's rows before any frame existed. Its boards are `design/boards/08-project-picker/` (2026-11-10): the list and its states, no projects, New project, X3's Open another project, and Settings › Project's All projects group. Approved on 2026-11-10 and implemented (paths in mono, the selected row's accent stroke, × revealed on hover, selection or a gone folder, the gone-folder warning pattern, "Recent" over the list, bold matches, C31's empty state, Enter on Create; rows still waiting after 500 ms say "Checking…" with a spinner).
 
-**One startup path.** The picker is a small window of its own: no lock, host or GStreamer. Picking a project `exec`s `qrec --project <dir>` over the process, so the project goes through G§3.3 unchanged, logs to its own log and the shell still gets the window's exit code; the pid stays the same. The `xdg_activation` token goes along in `XDG_ACTIVATION_TOKEN`, as GTK already consumed the one this process got. An `exec` that fails comes back as an error line in the picker.
+**One startup path.** The picker is a small window of its own: no lock, host or GStreamer. Picking a project `exec`s `qrec --project <dir>` over the process, so the project goes through G§3.3 unchanged, logs to its own log and the shell still gets the window's exit code; the pid stays the same. The window gets the environment the picker started with (its GPU and GStreamer variables undone, A§8.10), so it plans its own from the user's. The `xdg_activation` token goes along in `XDG_ACTIVATION_TOKEN`, as GTK already consumed the one this process got. An `exec` that fails comes back as an error line in the picker.
 
-**From a running window.** The palette's keyless "Open or create a project…" (`projects.open`) runs `qrec --pick` as a child (`picker::spawn`, GLib reaps it), so the window and what it is doing carry on, and a project it opens gets its own window: GUIs on two projects were already fine (G§3.2's per-project log, the per-project lock). Whether two windows may record at once is not settled.
+**From a running window.** The palette's keyless "Open or create a project…" (`projects.open`) runs `qrec --pick` as a child (`picker::spawn`, GLib reaps it; with the environment the window started with, A§8.10), so the window and what it is doing carry on, and a project it opens gets its own window: GUIs on two projects were already fine (G§3.2's per-project log, the per-project lock). Whether two windows may record at once is not settled.
 
 **Off the GTK thread (R1).** The folders are looked at, and new ones made, on `qrec-picker-io`. Rows start as `Checking` and can be pressed; opening looks at the folder again.
 
@@ -6603,7 +6621,7 @@ otherwise.
 | R4 | Reverse playback by stepping costs CPU | acceptable for J; at most 15 seeks/s |
 | R5 | Frame-zoom thumbnails need many short ffmpeg runs | blocks of 64 frames, a byte-bounded LRU, the strip image while loading |
 | R6 | Keyframes aren't exactly 1 s apart (x264 scene cuts), so strip images can be up to 1 s off | fine for thumbnails; exact frames only at frame zoom |
-| R7 | No portal or GSettings in the tests: FileDialog and FileLauncher fail there | the cases avoid them; failures toast |
+| R7 | No portal or GSettings in the tests: FileDialog and FileLauncher fail there | the cases avoid them; failures toast. Open file takes Qrec's own GIO launch there (no portal, A§8.10), which the Open log case checks with a stand-in app |
 | R8 | Symbolic SVGs with strokes may not recolor | fills only, the markup GTK 4.22 loads as render nodes (`tests/icons.rs`); the test channel's `icons` checks every icon recolors in full |
 | R9 | pen.dev has no SVG export, only reads are allowed, and the MCP reads the active document | art from `Get(includePathGeometry)` written to SVG by script while `design/qrec.pen` is active (G§0.6) |
 | R10 | The drafts aren't approved (SPEC §15.1, CLAUDE.md) | closed: approved as drawn (G§0.2), exported on 2026-10-17 and built (M5: WP8, WP9, the S24 lane) |

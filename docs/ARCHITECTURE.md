@@ -2315,6 +2315,63 @@ its size, mtime, inode or change time changed (`ConfigFile`), and
   note). Two installed Qrec versions whose `DENIED` lists differ share a
   folder's copy, and each start syncs it to its own list, so GStreamer
   rescans the plugins that differ whenever the other version ran last.
+- What Qrec starts for the user starts from the environment Qrec started
+  with. Before `apply_changes` sets a variable, it records the value the
+  variable had (`gpu::EnvRestore`: its raw bytes, so an empty or non-UTF-8
+  value comes back as it was, or unset; a key's first change counts),
+  whichever step planned it: the GPU's (`LIBVA_DRIVER_NAME`,
+  `__EGL_VENDOR_LIBRARY_FILENAMES`, `VK_DRIVER_FILES`, `VK_ICD_FILENAMES`,
+  `GDK_DISABLE`), GStreamer's registry and effect paths, the plugin
+  folders' copies (`GST_PLUGIN_PATH_1_0`, `GST_PLUGIN_SYSTEM_PATH_1_0`).
+  `gpu::startup_restores` holds them: none when nothing was set, or when
+  the process already ran other threads. A Qrec that Qrec starts as a new
+  process gets them back: the picker's `exec` of a project's window
+  (`gpu::restore_startup_env`) and a window's `qrec --pick`
+  (`picker::spawn`, through a `gio::SubprocessLauncher`), so each plans its
+  own from the user's values, as a first start does (a window opened from
+  the picker took the picker's pins for the user's and had nothing to give
+  back). Qrec's own helpers (the probe children, the headless host,
+  ffmpeg, `pactl`, `wl-copy`) keep the changed environment on purpose.
+  Inside an AppImage the values given back are sharun's, and `anylinux.so`
+  then drops those of its list that name `$APPDIR` from a program outside
+  the bundle (packaging/appimage/README.md). What a package's launcher set
+  is part of the environment Qrec started with, so an app Qrec starts for
+  the user keeps it: the Nix wrapper's (`GST_PLUGIN_SYSTEM_PATH_1_0` set
+  to the package's plugins, `GST_PLUGIN_PATH_1_0` and `GST_PLUGIN_PATH`
+  unset, its `PATH` and `XDG_DATA_DIRS` entries) and, in the AppImage,
+  sharun's `PATH` and `XDG_DATA_DIRS`, `$APPDIR/bin` and `$APPDIR/share`
+  first, which `anylinux.so` keeps.
+- Open file (`UiAction::OpenPath`: a toast's Open file, Open log, Settings'
+  `keys.toml`) keeps `gtk::FileLauncher::launch` wherever GTK hands the
+  file to the desktop's OpenURI portal, which starts the app in the
+  session's environment: inside a Flatpak sandbox, and where
+  `org.freedesktop.portal.Desktop` is activatable (`ListActivatableNames`)
+  and its `org.freedesktop.portal.OpenURI` interface's `version` is 3 or
+  more (`desktop::Opener`), the two questions GTK 4.22's
+  `gdk_display_should_use_portal` asks. GTK doesn't use a portal that runs
+  without being activatable (one a compositor starts from a folder the
+  bus doesn't search, say), so Qrec opens files itself there too. The
+  window asks the session bus once, without blocking, and keeps the
+  answer; none within 5 s (`desktop::PORTAL_WAIT`) counts as no portal.
+  The log says which ("desktop: files open through the desktop's OpenURI
+  portal (…)", "desktop: Qrec opens files itself, with the environment it
+  started with (…)"). Elsewhere GTK would start the app from Qrec, in
+  Qrec's changed environment, so Qrec starts it itself:
+  `gio::AppInfo::launch_default_for_uri_async` (outside a sandbox GLib
+  starts the file's default app from this process) with
+  `desktop::launch_context`, the display's launch context (its startup
+  notification and activation token) with each restore set or unset in
+  it. No app for the file toasts, as GTK's launch did. GDK's
+  `GDK_DEBUG=portals` and `no-portals` aren't honoured here: under
+  `no-portals` with an activatable portal, GTK starts the app from Qrec,
+  unrestored; under `portals` without one, Qrec starts it itself. Open
+  folder (`RevealPath`) stays GTK's `open_containing_folder`: the portal,
+  or `org.freedesktop.FileManager1` over D-Bus, never a process of Qrec's.
+  The window's startup removal of a `GDK_BACKEND` that names no display
+  (`qrec_gui::prepare_display`, A§8.6) isn't given back, on purpose: it
+  happens outside `apply_changes`, and the value named a backend whose
+  display isn't there, so restoring it would point the opened app at that
+  backend too.
 - Commands that only need ffmpeg never initialize GStreamer.
 - `gst::init()` runs on a helper thread; the caller waits ≤ 30 s, then prints
   "GStreamer is stuck scanning plugins (a GPU driver is probably hung); see
@@ -3724,11 +3781,14 @@ c7f3 … c3e9, 7,391 frames, playhead 2437; `DESIGN_*` constants);
 `perf_project(clips)` is a long timeline.
 
 **`qrec_shell::testkit`** (feature `testkit`): `TestEnv::new()` — a temp dir
-that sets `HOME`, `QREC_RUNTIME_DIR`, `XDG_{CONFIG,STATE,CACHE,RUNTIME}_HOME`,
-`QREC_CAPTURE_BACKEND=fake` and `TZ=UTC0` (local times read as UTC on any
-machine, so the design fixture's UTC times show as BRIEF's) for every
-spawned `qrec` (tests never touch the developer's config, tokens or
-running GUI); `.qrec()` returns a `std::process::Command`. Other inherited
+that sets `HOME`, `QREC_RUNTIME_DIR`, `XDG_{CONFIG,DATA,STATE,CACHE}_HOME`,
+`XDG_RUNTIME_DIR`, `QREC_CAPTURE_BACKEND=fake` and `TZ=UTC0` (local times
+read as UTC on any machine, so the design fixture's UTC times show as
+BRIEF's) for every spawned `qrec` (tests never touch the developer's
+config, tokens or running GUI; GLib reads `XDG_DATA_HOME` whenever it
+is set, as home-manager sets it, so a window never reads the
+developer's desktop files, MIME defaults, fonts or icons); `.qrec()`
+returns a `std::process::Command`. Other inherited
 `QREC_*` variables are dropped, so a fake hook (below) applies only where a
 test sets it, and so are the developer's session variables
 (`testkit::SESSION_VARS`: the displays, `GDK_BACKEND`, `XAUTHORITY`, the

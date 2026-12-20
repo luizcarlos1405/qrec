@@ -2,7 +2,7 @@
 //! feature, and always in this crate's own tests.
 //!
 //! - [`TestEnv`]: a temp dir that isolates spawned `qrec` processes from the
-//!   developer's config, state, portal tokens and running GUI.
+//!   developer's config, data, state, portal tokens and running GUI.
 //! - [`fixture`]: ffmpeg-generated media (`testsrc2` video, a 440 Hz tone
 //!   gated by speech intervals), cached across test processes.
 //! - [`fixture_project`]: a valid project whose takes point at fixture media.
@@ -61,8 +61,8 @@ pub const SESSION_VARS: [&str; 13] = [
 /// An isolated environment for spawned processes.
 ///
 /// Every [`Command`] built by [`TestEnv::command`] gets `HOME`,
-/// `XDG_CONFIG_HOME`, `XDG_STATE_HOME`, `XDG_CACHE_HOME`, `XDG_RUNTIME_DIR`
-/// and `QREC_RUNTIME_DIR` inside the env's temp dirs and
+/// `XDG_CONFIG_HOME`, `XDG_DATA_HOME`, `XDG_STATE_HOME`, `XDG_CACHE_HOME`,
+/// `XDG_RUNTIME_DIR` and `QREC_RUNTIME_DIR` inside the env's temp dirs and
 /// `QREC_CAPTURE_BACKEND=fake`; other inherited `QREC_*` variables are
 /// removed, and so are the developer's session variables
 /// ([`SESSION_VARS`]): a window never opens on the developer's display, and
@@ -162,13 +162,14 @@ impl TestEnv {
             .prefix("qrt-")
             .tempdir_in("/tmp")
             .expect("create the test runtime dir");
-        for dir in ["home", "config", "state", "cache", "projects"] {
+        for dir in ["home", "config", "data", "state", "cache", "projects"] {
             fs::create_dir(root.path().join(dir)).expect("create a test env dir");
         }
         Self { root, runtime_root }
     }
 
-    /// The temp dir holding `home/`, `config/`, `state/`, `cache/` and `projects/`.
+    /// The temp dir holding `home/`, `config/`, `data/`, `state/`, `cache/`
+    /// and `projects/`.
     pub fn root(&self) -> &Path {
         self.root.path()
     }
@@ -181,6 +182,15 @@ impl TestEnv {
     /// `$XDG_CONFIG_HOME`; Qrec's files go in its `qrec/` subdir.
     pub fn config_home(&self) -> PathBuf {
         self.root().join("config")
+    }
+
+    /// `$XDG_DATA_HOME`: GLib's user data folder (desktop files and their
+    /// MIME defaults, fonts, icons). Set like the others, so a process the
+    /// env starts never reads a developer's own: GLib takes the variable
+    /// whenever it is set (home-manager sets it), `$HOME/.local/share`
+    /// only without it.
+    pub fn data_home(&self) -> PathBuf {
+        self.root().join("data")
     }
 
     /// `$XDG_STATE_HOME`.
@@ -212,6 +222,7 @@ impl TestEnv {
         vec![
             ("HOME", self.home().into()),
             ("XDG_CONFIG_HOME", self.config_home().into()),
+            ("XDG_DATA_HOME", self.data_home().into()),
             ("XDG_STATE_HOME", self.state_home().into()),
             ("XDG_CACHE_HOME", self.cache_home().into()),
             ("XDG_RUNTIME_DIR", self.xdg_runtime_dir().into()),
@@ -331,7 +342,7 @@ mod tests {
         let env = TestEnv::new();
         let output = env
             .command(Path::new("sh"))
-            .args(["-c", "printf '%s\\n' \"$HOME\" \"$XDG_CONFIG_HOME\" \"$XDG_STATE_HOME\" \"$XDG_CACHE_HOME\" \"$XDG_RUNTIME_DIR\" \"$QREC_RUNTIME_DIR\" \"$QREC_CAPTURE_BACKEND\" \"$TZ\"; date +%H:%M -d @52320"])
+            .args(["-c", "printf '%s\\n' \"$HOME\" \"$XDG_CONFIG_HOME\" \"$XDG_DATA_HOME\" \"$XDG_STATE_HOME\" \"$XDG_CACHE_HOME\" \"$XDG_RUNTIME_DIR\" \"$QREC_RUNTIME_DIR\" \"$QREC_CAPTURE_BACKEND\" \"$TZ\"; date +%H:%M -d @52320"])
             .output()
             .expect("run sh");
         assert!(output.status.success());
@@ -348,9 +359,12 @@ mod tests {
             .map(|(_, v)| v.into_string().unwrap())
             .collect();
         assert_eq!(lines, expected);
-        assert_eq!(lines[6], "fake");
-        assert_eq!(lines[7], "UTC0");
+        assert_eq!(lines[7], "fake");
+        assert_eq!(lines[8], "UTC0");
         assert!(Path::new(&lines[0]).starts_with(env.root()));
+        // GLib's user data folder is the env's, never the developer's.
+        assert_eq!(Path::new(&lines[2]), env.data_home());
+        assert!(env.data_home().is_dir());
         // Room for `<64 hex>.sock` under the 107-byte socket limit.
         assert!(env.runtime_dir().as_os_str().len() + 1 + 64 + ".sock".len() <= 107);
     }

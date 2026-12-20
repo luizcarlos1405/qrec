@@ -200,9 +200,17 @@ Then:
    in the same process: `/proc/self/exe` stays `$APPDIR/bin/qrec`, so Qrec
    finds its fonts and starts its probe children and headless host from there,
    and finds the bundled `ffmpeg` and `pactl` on `PATH`.
-3. `anylinux.so`, preloaded, takes those variables away from the programs
-   outside the AppImage Qrec starts (a file manager, say), and keeps glibc's
-   NSS to the bundled modules.
+3. `anylinux.so`, preloaded, cleans the environment of the programs outside
+   the AppImage that Qrec starts (the app Open file starts where no portal
+   does, say), and keeps glibc's NSS to the bundled modules. It drops the
+   variables on its own list (GStreamer's plugin paths and scanner, the EGL,
+   Vulkan and VA-API driver lists, `GIO_MODULE_DIR`, `GSETTINGS_SCHEMA_DIR`,
+   PipeWire's and SPA's modules, the LADSPA and frei0r paths, …), and only
+   where the value names `$APPDIR`. `PATH` and `XDG_DATA_DIRS` aren't on that
+   list: such a program keeps sharun's `$APPDIR/bin` and `$APPDIR/share`
+   first. Qrec first gives it back the variables its own startup changed,
+   and only those, as they were before (A§8.10): sharun's, which
+   `anylinux.so` then drops, or the user's.
 
 What `build.sh` adds (`tune_appdir`):
 

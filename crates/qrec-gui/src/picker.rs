@@ -36,6 +36,7 @@ use qrec_core::recents::RecentProjects;
 use qrec_core::view::format;
 use qrec_core::view::picker::{self, FolderState, NewProjectHint, PickerRow};
 use qrec_shell::config_file;
+use qrec_shell::gpu;
 use qrec_shell::paths::{Env, UserDirs};
 use qrec_shell::projects::{self, ProjectFolder};
 
@@ -114,12 +115,23 @@ pub fn run(args: PickerArgs) -> Result<u8, CoreError> {
 }
 
 /// Opens the picker in a process of its own, from a running window. GLib
-/// reaps it when it ends; nothing waits for it.
+/// reaps it when it ends; nothing waits for it. It starts with the
+/// environment this process started with (`gpu::startup_restores`), so
+/// it decides its GPU and GStreamer variables from the user's, as a first
+/// start does (A§8.10).
 pub fn spawn() -> Result<(), String> {
     let exe = std::env::current_exe().map_err(|e| e.to_string())?;
     let argv = [exe.as_os_str(), OsStr::new("--pick")];
-    let flags = gio::SubprocessFlags::STDOUT_SILENCE | gio::SubprocessFlags::STDERR_SILENCE;
-    let child = gio::Subprocess::newv(&argv, flags).map_err(|e| e.to_string())?;
+    let launcher = gio::SubprocessLauncher::new(
+        gio::SubprocessFlags::STDOUT_SILENCE | gio::SubprocessFlags::STDERR_SILENCE,
+    );
+    for restore in gpu::startup_restores() {
+        match &restore.original {
+            Some(value) => launcher.setenv(&restore.key, value, true),
+            None => launcher.unsetenv(&restore.key),
+        }
+    }
+    let child = launcher.spawn(&argv).map_err(|e| e.to_string())?;
     child.wait_async(
         gio::Cancellable::NONE,
         guarded!("the picker's process", move |_| {}),
@@ -213,7 +225,10 @@ fn background<T: Send + 'static>(
     }
 }
 
-/// Replaces this process with `dir`'s window. Only returns on failure.
+/// Replaces this process with `dir`'s window, with the environment this
+/// process started with (`gpu::startup_restores`): the window decides its
+/// GPU and GStreamer variables from the user's, not from the picker's.
+/// Only returns on failure.
 fn exec_project(dir: &Path, verbose: u8, token: Option<String>) -> io::Error {
     let exe = match std::env::current_exe() {
         Ok(exe) => exe,
@@ -224,6 +239,7 @@ fn exec_project(dir: &Path, verbose: u8, token: Option<String>) -> io::Error {
     for _ in 0..verbose {
         process.arg("-v");
     }
+    gpu::restore_startup_env(&mut process, gpu::startup_restores());
     // GTK took the one this process was started with: the new window asks
     // the compositor for the focus with this one.
     if let Some(token) = token {
