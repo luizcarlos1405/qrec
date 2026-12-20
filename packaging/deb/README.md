@@ -286,8 +286,9 @@ every scan (docs/ARCHITECTURE.md A§8.10).
   metainfo, the app icon (scalable, seven PNG sizes, symbolic) and the
   GUI's three fonts in `/usr/share/qrec/fonts`, where the window looks for
   them (`<exe>/../share/qrec/fonts`);
-- `/usr/share/doc/qrec/`: `copyright`, `README.md.gz`, `THIRD-PARTY.md`,
-  `changelog.gz` (`CHANGELOG.md`) and `changelog.Debian.gz`;
+- `/usr/share/doc/qrec/`: `copyright`, `README.md.gz`,
+  `THIRD-PARTY.md.gz`, `changelog.gz` (`CHANGELOG.md`) and
+  `changelog.Debian.gz`;
 - `/usr/share/lintian/overrides/qrec`.
 
 The .deb is 6.0 MiB (xz) and installs 19.7 MiB (its `Installed-Size`):
