@@ -25,9 +25,10 @@ Linux with the packages of one day of the Arch Linux Archive and pkgforge-dev's
 debloated Mesa and glycin-ng. Then each build:
 
 1. compiles `qrec` (`cargo build --release --locked`) from this checkout,
-   mounted read-only, and installs it to the container's `/usr` with its desktop
-   entry and icons (`data/install.sh`) and the GUI's fonts
-   (`/usr/share/qrec/fonts`, downloaded and checked by hash);
+   mounted read-only, and installs it to the container's `/usr` with what
+   `data/install.sh` installs for every package: its desktop entry, icons
+   and metainfo, the GUI's fonts (`data/fonts/`, in `/usr/share/qrec/fonts`)
+   and the license texts;
 2. deletes the GStreamer plugins Qrec must not load (`DROP_GST_PLUGINS`; after
    step 3, `tune_appdir` stops the build if one was bundled): the six GPU
    probers Qrec keeps out of every plugin scan (`gst_plugins::DENIED`, A§8.10;
@@ -39,9 +40,10 @@ debloated Mesa and glycin-ng. Then each build:
 3. runs quick-sharun on `qrec`, `ffmpeg`, `ffprobe`, `pactl` and `wl-copy`,
    whose dlopen survey runs the window on a test-pattern project under Xvfb for
    25 s;
-4. puts the unpatched `qrec` back, adds the Adwaita icon theme and Qrec's
-   environment (below), makes the AppImage and lets its runtime extract images
-   of any size when FUSE is missing (`URUNTIME_EXTRACT=2`). The image is
+4. puts the unpatched `qrec` back, adds the Adwaita icon theme, the license
+   texts and Qrec's environment (below), makes the AppImage and lets its
+   runtime extract images of any size when FUSE is missing
+   (`URUNTIME_EXTRACT=2`). The image is
    squashfs (zstd, 1 MiB blocks) behind uruntime's squashfs runtime, made by
    `build.sh` in place of quick-sharun's appimagetool, which makes DwarFS
    images only: `appimage-run` (NixOS), AppImageLauncher and appimaged read
@@ -52,12 +54,15 @@ under `tmp/appimage/` (`QREC_APPIMAGE_DIR`), owned by you: `out/` (the
 AppImage, `Qrec-<version>-<commit>-x86_64.AppImage`, or
 `Qrec-<version>-x86_64.AppImage` when built at the tag `v<version>`; its
 `.sha256`; and `.build.txt` with every package version), `build/AppDir`, the
-Cargo cache (`cargo-home/`, `target/`) and `cache/` (fonts, quick-sharun,
+Cargo cache (`cargo-home/`, `target/`) and `cache/` (quick-sharun,
 uruntime). With the builder image and the Cargo cache in place, a build takes
 about 3 minutes; making the builder image downloads about 460 MB from the
 archive (2 GB installed), and a cold `cargo build` adds about 4 minutes.
 `ARCH_SNAPSHOT=YYYY/MM/DD` picks another archive day (and makes a new builder
-image).
+image). A change to the builder itself (`PACKAGES`, `DEBLOATED`,
+`prepare_builder`) bumps `BUILDER_REVISION`, the tag's `r2`. CI
+(`.github/workflows/appimage.yml`) keys its cached builder image on those
+definitions in `build.sh`, so editing the rest of the script reuses it.
 
 ## Try it
 
@@ -76,8 +81,10 @@ manager), then with the fake capture backend: `sources list`; `init`, a
 scene, a take and an MP4 export checked with the bundled `ffprobe`; a take
 started by one AppImage run and stopped by another; the window on a private
 Xvfb, with a screenshot, the renderer GTK picked (Cairo without a render
-node, GL with one) and the GL context it made; and
-`--appimage-extract-and-run`: 19 checks. Results go to
+node, GL with one) and the GL context it made; `--appimage-extract-and-run`;
+and the GUI's fonts and the license texts in the AppImage (`share/qrec/fonts`
+and `share/licenses`, which `--appimage-extract` takes out): 20 checks.
+Results go to
 `tmp/appimage/test/<image>/summary.txt` (with Qrec's `gpu:` log lines),
 screenshots to `tmp/appimage/shots/<image>.png`. Nothing uses the host's
 display, session bus or FUSE. With `QREC_TEST_VA=1` each container also gets
@@ -99,6 +106,8 @@ the AppImage does on a host without that handler.
 | `debian:13` | 2.41 | all 19 checks pass |
 | `fedora:latest` (45) | 2.44 | all 19 checks pass |
 | `archlinux:latest` | 2.44 | all 19 checks pass |
+
+(The fonts and license texts check, the 20th, came after these runs.)
 
 None of them had GTK, GStreamer, libadwaita or ffmpeg installed. The window's
 log has one warning on each, that there is no accessibility bus (the containers
@@ -137,9 +146,7 @@ has descendants.
 | uruntime | 0.8.1, the squashfs runtimes, sha256 checked: the lite one starts the AppImage, the full one's `mksquashfs` makes its image | `https://github.com/VHSgunzo/uruntime/releases/download/v0.8.1/uruntime-appimage-squashfs{,-lite}-x86_64` |
 | cross-libc-dlopen | 0.2.10, sha256 pinned by quick-sharun | `https://github.com/pkgforge-dev/cross-libc-dlopen/releases/download/v0.2.10/cross-libc-dlopen-x86_64.tar` |
 | Mesa, its Vulkan drivers, glycin-ng | pkgforge-dev's debloated builds (below): Mesa 26.2.6-1 built 2026-11-08 (`mesa-mini` sha256 `8eb0b90d…`), glycin-ng 0.5.3-1 built 2026-11-06 (`aaa865d9…`) | `https://github.com/pkgforge-dev/archlinux-pkgs-debloated/releases/download/continuous/{mesa,vulkan-intel,vulkan-radeon,vulkan-virtio,glycin}-mini-x86_64.pkg.tar.zst` |
-| Fraunces | 1.000, the TTF's sha256 checked | `https://github.com/undercasetype/Fraunces/releases/download/1.000/UnderCaseType_Fraunces_1.000.zip` |
-| Atkinson Hyperlegible Next | 2.001, commit `7925f50` as in nixpkgs, checked | `https://github.com/googlefonts/atkinson-hyperlegible-next/archive/7925f50f649b3813257faf2f4c0b381011f434f1.tar.gz` |
-| JetBrains Mono | 2.304 release build, checked | `https://github.com/JetBrains/JetBrainsMono/releases/download/v2.304/JetBrainsMono-2.304.zip` |
+| The GUI's fonts | Fraunces 1.000, Atkinson Hyperlegible Next 2.001, JetBrains Mono 2.304 | `data/fonts/` in the checkout, with their sha256s (`SHA256SUMS`); `THIRD-PARTY.md` gives each upstream archive |
 | Rust | Arch's 1.99.1, with `Cargo.lock` (`--locked`) | the archive day |
 
 The one input that can't be pinned is pkgforge-dev's debloated packages:
@@ -147,9 +154,8 @@ they are published only as a rolling `continuous` release whose files get
 replaced. The builder fetches them itself, refuses a Mesa whose version isn't
 the snapshot's, and keeps their sha256s and build dates in the image
 (`/opt/qrec-appimage/debloated.txt`) and in each AppImage's `.build.txt`.
-Fraunces' and Atkinson Hyperlegible Next's files are byte for byte the Nix
-package's; JetBrains Mono's is upstream's release build, where nixpkgs builds
-the same version from its sources.
+The fonts are the files every package installs (`data/install.sh`), the bytes
+the AppImage has shipped since 0.1.0, when the build still downloaded them.
 
 ## What it holds
 
@@ -168,7 +174,8 @@ From the archive day unless said otherwise:
 | Mesa | 26.2.6, debloated: no LLVM | EGL/GL (iris, crocus, radeonsi, r600, nouveau, virgl, zink, softpipe), GBM, Vulkan (anv, hasvk, radv, venus), VA-API (`radeonsi`, `r600`, `nouveau`, `virtio_gpu`) |
 | VA-API | libva 2.24.1, intel-media-driver 26.3.5 (`iHD`, with its non-free kernels, which encode), libva-intel-driver 2.4.5 (`i965`) | in `lib/dri` |
 | libglvnd | 1.7.0 | EGL/GL dispatch |
-| Fonts | Fraunces, Atkinson Hyperlegible Next, JetBrains Mono | `share/qrec/fonts`, where the GUI looks (`<exe>/../share/qrec/fonts`), with their OFL texts in `share/licenses/qrec-fonts` |
+| Fonts | Fraunces, Atkinson Hyperlegible Next, JetBrains Mono (`data/fonts/`) | `share/qrec/fonts`, where the GUI looks (`<exe>/../share/qrec/fonts`), with their OFL texts in `share/licenses/qrec-fonts` |
+| Licenses | Qrec's (`LICENSE`, GPL-3.0-or-later) and Lucide's (`LICENSE-lucide.txt`, ISC and MIT), as `data/install.sh` installs them | `share/licenses/qrec`; the fonts' OFL texts are in `share/licenses/qrec-fonts` (THIRD-PARTY.md) |
 | Desktop entry, icon | `com.rsensato.qrec.desktop`, its 256 px icon and `.DirIcon` at the root | the hicolor icons in `share/icons` |
 | AppStream metadata | `com.rsensato.qrec.metainfo.xml` (`data/`) | `share/metainfo`, linked from `usr/share/metainfo` |
 
@@ -245,6 +252,13 @@ What `build.sh` adds (`tune_appdir`):
   those are lookups of the host's (`/usr/share/zoneinfo`, the VA driver
   directories, `os-release`).
 - The Adwaita icon theme: quick-sharun bundles only hicolor.
+- The license texts `data/install.sh` installed: `share/licenses/qrec`
+  (Qrec's and Lucide's) and `share/licenses/qrec-fonts` (the fonts' OFL
+  texts, which the OFL asks to go with the fonts). quick-sharun copies
+  `/usr/share/qrec`, the folder named after the binary, and the share
+  folders whose names the binary holds, so neither of these. The build
+  stops if one of the five texts is missing, as it does for a font, and
+  `test.sh` looks for the fonts and the texts in the AppImage itself.
 
 ## Known limits
 

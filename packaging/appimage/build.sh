@@ -8,9 +8,10 @@
 # image: Arch Linux with the packages of one day of the Arch Linux Archive,
 # plus pkgforge-dev's Mesa without LLVM and glycin-ng. Each build then runs a
 # container from it that compiles the release `qrec`, installs it to /usr
-# with its fonts, desktop entry and icons, and bundles it with quick-sharun
-# (pkgforge-dev's Anylinux AppImages): glibc, GTK, libadwaita, GStreamer,
-# ffmpeg and Mesa come from the AppImage, none from the host.
+# with its fonts, desktop entry, icons and license texts, and bundles it
+# with quick-sharun (pkgforge-dev's Anylinux AppImages): glibc, GTK,
+# libadwaita, GStreamer, ffmpeg and Mesa come from the AppImage, none from
+# the host.
 #
 # Containers run at nice 19 on at most $JOBS CPUs (default 3), and write only
 # under $QREC_APPIMAGE_DIR (default: <repo>/tmp/appimage), owned by you.
@@ -37,23 +38,16 @@ URUNTIME_VERSION=0.8.1
 URUNTIME_SQUASHFS_SHA256=2153e68d63f570c7ebe3d1f38df0fa16814f34d839c5cce2ee42667e327708e8
 URUNTIME_SQUASHFS_LITE_SHA256=32c6024a14ff375749ee3bed3330c1586a6dd2bfeddbbd7ceacc053aec2b27a3
 DEBLOATED_URL=https://github.com/pkgforge-dev/archlinux-pkgs-debloated/releases/download/continuous
-# Bump when the builder's package list changes.
+# Bump when the builder changes (PACKAGES, DEBLOATED, prepare_builder): the
+# local image's tag names it. CI's cache of the image is keyed on those
+# definitions themselves (.github/workflows/appimage.yml).
 BUILDER_REVISION=${BUILDER_REVISION:-2}
-
-# The GUI's fonts (crates/qrec-gui/src/theme/fonts.rs), from the releases
-# nixpkgs packages; the hashes are the font files'. Fraunces' and Atkinson
-# Hyperlegible Next's are the Nix package's bytes; JetBrains Mono's is the
-# upstream release build (nixpkgs builds 2.304 from its sources).
-FRAUNCES_URL=https://github.com/undercasetype/Fraunces/releases/download/1.000/UnderCaseType_Fraunces_1.000.zip
-FRAUNCES_TTF_SHA256=7464bf3306f218e5e494ad830b18ecdcfb405868addcd7f7128d0d024f8589d1
-ATKINSON_URL=https://github.com/googlefonts/atkinson-hyperlegible-next/archive/7925f50f649b3813257faf2f4c0b381011f434f1.tar.gz
-ATKINSON_TTF_SHA256=5a455d1cfa099b601ab70751bb9673e8fe1854dc4500c80e1a220d0d75e31745
-JETBRAINS_URL=https://github.com/JetBrains/JetBrainsMono/releases/download/v2.304/JetBrainsMono-2.304.zip
-JETBRAINS_TTF_SHA256=662a196d58f1183bf2d77428b6d5283fe3f45161ab021bea4036bc98e5cac016
 
 # What the builder installs. qsv, msdk and hip are separate Arch packages and
 # stay out, and Arch has no gstreamer-vaapi; nvcodec and vulkan are in
 # gst-plugins-bad-libs and are deleted before bundling (DROP_GST_PLUGINS).
+# unzip is unused since the GUI's fonts are in data/fonts: drop it at the
+# next revision.
 PACKAGES="
 	base-devel binutils curl patchelf pkgconf rust unzip
 	dbus xorg-server-xvfb xorg-xauth
@@ -95,15 +89,10 @@ fetch() {
 		curl -fL --retry 5 --retry-connrefused -o "$2.part" "$1"
 		mv "$2.part" "$2"
 	fi
-	if [ -n "$3" ] && ! printf '%s  %s\n' "$3" "$2" | sha256sum -c --quiet -; then
+	if ! printf '%s  %s\n' "$3" "$2" | sha256sum -c --quiet -; then
 		rm -f "$2"
 		die "sha256 mismatch for $1"
 	fi
-}
-
-# check FILE SHA256
-check() {
-	printf '%s  %s\n' "$2" "$1" | sha256sum -c --quiet - || die "sha256 mismatch for $1"
 }
 
 # --- In the container: the builder image ----------------------------------
@@ -151,29 +140,11 @@ build_qrec() {
 	export CARGO_BUILD_JOBS="$JOBS" CARGO_TERM_COLOR=never
 	(cd /src && nice -n 19 cargo build --release --locked -p qrec)
 	install -Dm755 /work/target/release/qrec /usr/bin/qrec
-	# The desktop entry, the hicolor icons and Lucide's license.
+	# The desktop entry, the metainfo, the icons, the GUI's fonts
+	# (data/fonts) and the licenses. The fonts go where the GUI looks,
+	# <exe>/../share/qrec/fonts: quick-sharun copies /usr/share/qrec, the
+	# datadir named after the binary.
 	sh /src/data/install.sh /usr
-}
-
-install_fonts() {
-	log "Fonts"
-	cache=/work/cache/fonts
-	mkdir -p "$cache/x"
-	fetch "$FRAUNCES_URL" "$cache/fraunces.zip" ""
-	fetch "$ATKINSON_URL" "$cache/atkinson.tar.gz" ""
-	fetch "$JETBRAINS_URL" "$cache/jetbrains-mono.zip" ""
-	unzip -o -q -j "$cache/fraunces.zip" \
-		'UnderCaseType_Fraunces_1.000/Fonts - Desktop/Fraunces\[SOFT,WONK,opsz,wght\].ttf' -d "$cache/x"
-	tar -xzf "$cache/atkinson.tar.gz" -C "$cache/x" --strip-components=3 \
-		'atkinson-hyperlegible-next-7925f50f649b3813257faf2f4c0b381011f434f1/fonts/variable/AtkinsonHyperlegibleNext[wght].ttf'
-	unzip -o -q -j "$cache/jetbrains-mono.zip" 'fonts/variable/JetBrainsMono\[wght\].ttf' -d "$cache/x"
-	check "$cache/x/Fraunces[SOFT,WONK,opsz,wght].ttf" "$FRAUNCES_TTF_SHA256"
-	check "$cache/x/AtkinsonHyperlegibleNext[wght].ttf" "$ATKINSON_TTF_SHA256"
-	check "$cache/x/JetBrainsMono[wght].ttf" "$JETBRAINS_TTF_SHA256"
-	# Where the GUI looks: <exe>/../share/qrec/fonts. quick-sharun copies
-	# /usr/share/qrec, the datadir named after the binary.
-	install -Dm644 -t /usr/share/qrec/fonts "$cache"/x/*.ttf
-	install -Dm644 -t /usr/share/licenses/qrec-fonts /src/crates/qrec-gui/resources/fonts/OFL-*.txt
 }
 
 drop_gst_plugins() {
@@ -225,6 +196,20 @@ bundle() {
 	log "$(du -h "/work/out/$name" | cut -f1) /work/out/$name"
 }
 
+# The license texts data/install.sh installed, in the AppDir's
+# share/licenses: Qrec's and Lucide's (qrec/), the fonts' OFL texts
+# (qrec-fonts/), which the OFL asks to go with the fonts. quick-sharun copies
+# /usr/share/qrec, the datadir named after the binary, and the share folders
+# whose names the binary holds, so neither of these.
+bundle_licenses() {
+	mkdir -p "$APPDIR/share/licenses"
+	cp -r /usr/share/licenses/qrec /usr/share/licenses/qrec-fonts "$APPDIR/share/licenses/"
+	for text in qrec/LICENSE qrec/LICENSE-lucide.txt qrec-fonts/OFL-Fraunces.txt \
+		qrec-fonts/OFL-AtkinsonHyperlegibleNext.txt qrec-fonts/OFL-JetBrainsMono.txt; do
+		[ -s "$APPDIR/share/licenses/$text" ] || die "$text is missing from share/licenses"
+	done
+}
+
 # What Qrec's environment needs beyond quick-sharun's defaults.
 tune_appdir() {
 	for plugin in $DROP_GST_PLUGINS; do
@@ -233,6 +218,7 @@ tune_appdir() {
 	for font in "Fraunces[SOFT,WONK,opsz,wght].ttf" "AtkinsonHyperlegibleNext[wght].ttf" "JetBrainsMono[wght].ttf"; do
 		[ -f "$APPDIR/share/qrec/fonts/$font" ] || die "$font is missing from share/qrec/fonts"
 	done
+	bundle_licenses
 	# quick-sharun rewrites /usr/share and /usr/lib in every binary that
 	# names them, for its /tmp links into the AppImage. In Qrec those are
 	# lookups of the host's (/usr/share/zoneinfo, the VA driver directories,
@@ -330,7 +316,6 @@ in_container() {
 			[ "$(cat /opt/qrec-appimage/snapshot)" = "$ARCH_SNAPSHOT" ] \
 				|| die "the builder image is for another snapshot"
 			build_qrec
-			install_fonts
 			drop_gst_plugins
 			bundle
 			;;

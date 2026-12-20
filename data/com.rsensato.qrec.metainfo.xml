@@ -2,11 +2,13 @@
 <!-- AppStream metadata for software centers (data/install.sh installs it as
      share/metainfo/com.rsensato.qrec.metainfo.xml). The id is the app ID
      (SPEC's App ID row); the screenshots are the design frames in
-     design/screens/, which the GUI follows (docs/GUI.md G§7.2). -->
+     design/screens/, which the GUI follows (docs/GUI.md G§7.2). The
+     project license is Qrec's and those of what ships with it, the GUI's
+     fonts and Lucide's icons (THIRD-PARTY.md). -->
 <component type="desktop-application">
   <id>com.rsensato.qrec</id>
   <metadata_license>CC0-1.0</metadata_license>
-  <project_license>GPL-3.0-or-later</project_license>
+  <project_license>GPL-3.0-or-later AND OFL-1.1 AND ISC AND MIT</project_license>
 
   <name>Qrec</name>
   <summary>Record your screen and camera, then edit</summary>

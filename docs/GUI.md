@@ -1851,7 +1851,11 @@ time; A§8.7 rules for every child).
 - **Fonts** (SPEC §15.3, Q11):
   - bundled files `Fraunces[SOFT,WONK,opsz,wght].ttf`,
     `AtkinsonHyperlegibleNext[wght].ttf`, `JetBrainsMono[wght].ttf` from
-    `$QREC_FONT_DIR`, else `<exe dir>/../share/qrec/fonts`;
+    `$QREC_FONT_DIR`, else `<exe dir>/../share/qrec/fonts`. A package's
+    are `data/fonts/`'s, upstream's variable fonts with their sha256s
+    (`SHA256SUMS`) and OFL texts (THIRD-PARTY.md says where each comes
+    from), which `data/install.sh` installs for every package (G§6.4);
+    the dev shell's are nixpkgs' (G§6.3);
   - registered in `startup`, before any widget:
     `gtk::Label::new(None).pango_context().font_map()?.add_font_file(path)`
     (Pango ≥ 1.56) *(spike)*. Missing files → a warning and the DESIGN
@@ -2122,7 +2126,7 @@ a module list.
 | `resources/theme/components/{bin,export}.css` | | WP7 |
 | `resources/theme/components/blocking.css` | interim pages (WP0b), drafts (WP8) | WP0b, WP8 |
 | `resources/theme/components/overlays.css` | palette, cheat sheet, Settings pages | WP9 |
-| `resources/icons/**`, `resources/art/**`, `resources/fonts/OFL-*.txt` | custom icons, art, font licenses | WP0b |
+| `resources/icons/**`, `resources/art/**` | custom icons, art (the fonts and their licenses are `data/fonts/`, G§3.14) | WP0b |
 | `src/lib.rs` | `run`, `GuiArgs`, module list | WP0b |
 | `src/app.rs` | Application, activate, close sequence, exit code | WP0b |
 | `src/startup/mod.rs` | startup state machine (G§3.3), takeover flows | WP0b |
@@ -3780,14 +3784,13 @@ pango = { version = "0.22.9", features = ["v1_56"] }   # FontMap::add_font_file 
 ### G§6.3 devShell (`flake.nix`, WP0b)
 
 ```nix
-# fonts bundled with the GUI (SPEC §15.3)
+# the dev shell's copy of the GUI's fonts (SPEC §15.3): nixpkgs' files
 qrecFonts = pkgs: pkgs.runCommand "qrec-fonts" { } ''
-  mkdir -p $out/share/qrec/fonts $out/share/licenses/qrec-fonts
+  mkdir -p $out/share/qrec/fonts
   cp '${pkgs.fraunces}/share/fonts/truetype/Fraunces[SOFT,WONK,opsz,wght].ttf' \
      '${pkgs.atkinson-hyperlegible-next}/share/fonts/truetype/AtkinsonHyperlegibleNext[wght].ttf' \
      '${pkgs.jetbrains-mono}/share/fonts/truetype/JetBrainsMono[wght].ttf' \
      $out/share/qrec/fonts/
-  cp ${./crates/qrec-gui/resources/fonts}/OFL-*.txt $out/share/licenses/qrec-fonts/
 '';
 
 devShells.default = pkgs.mkShell {
@@ -3805,8 +3808,12 @@ devShells.default = pkgs.mkShell {
 
 - Font file names are verified in the pinned store (fraunces 1.000,
   atkinson-hyperlegible-next 2.001-unstable-2025-02-21, jetbrains-mono
-  2.304). The OFL-1.1 texts with each family's copyright line are vendored
-  in `crates/qrec-gui/resources/fonts/` (the packages don't install them).
+  2.304). The packages install `data/fonts/` instead (G§6.4): its
+  Fraunces and Atkinson Hyperlegible Next are these files byte for byte,
+  but its JetBrains Mono is upstream's release build (303,144 bytes),
+  where nixpkgs builds 2.304 from its sources (290,344 bytes): the dev
+  shell's JetBrains Mono isn't the packages' file. The OFL-1.1 texts,
+  each with its family's copyright line, are in `data/fonts/`.
 - `dbus` (for the tests' private `dbus-daemon`) and `glib` (for
   `glib-compile-resources`) are already in the shell.
 - sway 1.12 and grim 1.5.0 from the pinned nixpkgs worked headless
@@ -3820,8 +3827,9 @@ devShells.default = pkgs.mkShell {
 - `buildInputs += [ adwaita-icon-theme hicolor-icon-theme
   gsettings-desktop-schemas librsvg ]`: wrapGAppsHook4 puts their share
   dirs and schemas on `XDG_DATA_DIRS`.
-- `postInstall` (WP0b): the fonts to `$out/share/qrec/fonts`, the licenses
-  to `$out/share/licenses/qrec-fonts`.
+- `postInstall` (WP0b; through `data/install.sh` since issue #9's
+  Phase 4): the fonts, `data/fonts/` (G§3.14), to `$out/share/qrec/fonts`,
+  their OFL texts to `$out/share/licenses/qrec-fonts`.
 - `postInstall` (WP10): `share/applications/com.rsensato.qrec.desktop`;
   icons in `share/icons/hicolor/{scalable,16x16,32x32,48x48,64x64,128x128,256x256,512x512}/apps/com.rsensato.qrec.*`
   and `share/icons/hicolor/symbolic/apps/com.rsensato.qrec-symbolic.svg`;
@@ -3829,8 +3837,10 @@ devShells.default = pkgs.mkShell {
 - `postInstall` (issue #9): the AppStream metainfo,
   `share/metainfo/com.rsensato.qrec.metainfo.xml` (`data/`: the app id,
   the desktop entry as its launchable, the design frames as screenshots,
-  GPL-3.0-or-later), checked with `appstreamcli validate --no-net` (`appstream` in
-  `nativeBuildInputs`), and Qrec's own license in
+  `GPL-3.0-or-later AND OFL-1.1 AND ISC AND MIT`: Qrec's license and
+  those of the fonts and icons it ships, as in the flake's
+  `meta.license`), checked with `appstreamcli validate --no-net`
+  (`appstream` in `nativeBuildInputs`), and Qrec's own license in
   `share/licenses/qrec/LICENSE`.
 - `cargoTestFlags` unchanged (core tests only in the sandbox).
 
@@ -3838,7 +3848,9 @@ As built (WP10): the entry is `data/com.rsensato.qrec.desktop` (Name
 Qrec, `Exec=qrec` per R18, `Icon=com.rsensato.qrec`: SPEC's App ID row
 names the icon after the app id; Categories `AudioVideo;Video;Recorder;`,
 `StartupWMClass=com.rsensato.qrec`, the GTK application id), and
-`data/install.sh <prefix>` installs it with the icons. Since the pen
+`data/install.sh <prefix>` installs it with the icons, the fonts and the
+license texts (`data/install.sh <prefix> <name>` puts every license text
+in `share/licenses/<name>/`, for Flatpak's app id). Since the pen
 export (the icons and art lane): the scalable icon is the pen's app icon
 (`ptPs6`), `data/icons/hicolor/scalable/apps/com.rsensato.qrec.svg`, which
 `qrec-gui/tests/art.rs` writes from `artwork.html`'s "Art · App icon" (its
@@ -3857,8 +3869,12 @@ uses), so `preFixup` adds `adwaita-icon-theme` and `hicolor-icon-theme`
 too. The package's source leaves out `docs/`, `*.md` and the tests of
 every crate but the core's, so editing them doesn't rebuild it. Checks:
 `qrec-gui/tests/package_data.rs` (the entry's keys, the script's output:
-every icon the pen's, the 128 px icon's onion gold, the license) and
-`gui_smoke`'s packaged case (G§8.5: the seven sizes and the license).
+every icon the pen's, the 128 px icon's onion gold, the licenses; the
+fonts in `data/fonts/` against fonts.rs's `FILES` and `SHA256SUMS`, and
+installed byte for byte under a prefix with glob characters; the license
+folder name; the license metadata) and `gui_smoke`'s packaged case
+(G§8.5: the seven sizes, the fonts and their OFL texts equal to
+`data/fonts/`'s, the licenses).
 
 ---
 
@@ -6327,7 +6343,12 @@ spike's `run-nested.sh`, copied to `gui_support/scripts/`):
     `window/mod.rs` also runs `gui_x11`, and a change to the sources, the
     capture engine or the testkit's Xvfb the X11 cases of `tests/x11.rs`
     (not nested: the binary on a private Xvfb; `scripts/check-quick x11`
-    by hand).
+    by hand). Since its Phase 4, a change under `data/` or `packaging/`,
+    or to `flake.nix`, `Cargo.toml` or `LICENSE` (the license metadata and
+    texts), runs `qrec-gui`'s `package_data` tests, and one to `flake.nix`
+    or `packaging/appimage/build.sh` also `qrec-shell`'s
+    `the_packages_leave_out_the_denied_plugins` (their lists of the denied
+    plugins, A§8.10).
   - `scripts/check-full`, the milestone gate: fmt, clippy, the workspace
     tests (nextest, then the doc-tests), `nix build` (4 cores, once the
     workspace tests are done), the X11 cases (`tests/x11.rs`, a step of
@@ -6417,10 +6438,11 @@ one. A step from "the frame shown" (D-51) then started one frame behind
 the picture. The stop now seeks the paused player to the parked frame.
 `the_packaged_build_opens_the_smoke_fixture` runs `nix build`'s
 `result/bin/qrec` (or `$QREC_PACKAGE/bin/qrec`; without one it says so
-and passes). It first checks the package's files (the desktop entry equal
-to `data/`'s, so a stale result fails; icon sizes; fonts and licenses) and
-its wrapper (the filtered gst-plugins-bad only, GES, gst-plugins-rs, the
-schemas, ffmpeg). Then it launches the package on the Smoke fixture with
+and passes). It first checks the package's files (the desktop entry and
+the fonts with their OFL texts equal to `data/`'s, so a stale result
+fails; icon sizes; licenses) and its wrapper (the filtered
+gst-plugins-bad only, GES, gst-plugins-rs, the schemas, ffmpeg). Then it
+launches the package on the Smoke fixture with
 none of the dev shell's plugin, schema or font paths and an empty `PATH`:
 its own CLI finds the window, the window's environment is the wrapper's,
 the regions are BRIEF's, `fonts`/`icons`/`art` pass, the GUI log shows the

@@ -22,7 +22,9 @@
 #   4. the window on a private Xvfb: a screenshot, its renderer (Cairo
 #      without a render node, GL with QREC_TEST_VA's), the GL context GTK
 #      made and its log's criticals;
-#   5. --appimage-extract-and-run.
+#   5. --appimage-extract-and-run;
+#   6. the GUI's fonts and the license texts in it (--appimage-extract of
+#      share/qrec/fonts and share/licenses).
 #
 # On a host whose kernel hands AppImages to an interpreter (NixOS's
 # programs.appimage.binfmt, which runs appimage-run), the containers get a
@@ -198,6 +200,34 @@ extract_and_run() {
 	step extract-and-run-doctor "$A" --appimage-extract-and-run doctor
 }
 
+# The files the AppImage carries for the window and for its licenses
+# (build.sh's tune_appdir stops a build without them): the GUI's fonts,
+# where it looks for them, and the license texts, Qrec's and Lucide's and
+# the fonts' OFL texts. uruntime extracts just those two folders (into
+# AppDir/, squashfs-root linking to it).
+contents() {
+	dir=/tmp/qrec-contents
+	rm -rf "$dir" && mkdir -p "$dir"
+	if ! (cd "$dir" && timeout 180 "$A" --appimage-extract share/qrec/fonts \
+		&& timeout 180 "$A" --appimage-extract share/licenses) > "$OUT/contents.txt" 2>&1; then
+		say "FAIL  contents: --appimage-extract failed, see contents.txt"
+		return
+	fi
+	missing=
+	for file in "qrec/fonts/Fraunces[SOFT,WONK,opsz,wght].ttf" \
+		"qrec/fonts/AtkinsonHyperlegibleNext[wght].ttf" "qrec/fonts/JetBrainsMono[wght].ttf" \
+		licenses/qrec/LICENSE licenses/qrec/LICENSE-lucide.txt licenses/qrec-fonts/OFL-Fraunces.txt \
+		licenses/qrec-fonts/OFL-AtkinsonHyperlegibleNext.txt licenses/qrec-fonts/OFL-JetBrainsMono.txt; do
+		[ -s "$dir/squashfs-root/share/$file" ] || missing="$missing share/$file"
+	done
+	rm -rf "$dir"
+	if [ -z "$missing" ]; then
+		say "ok    contents: the GUI's fonts and the license texts"
+	else
+		say "FAIL  contents: missing$missing"
+	fi
+}
+
 in_container() {
 	unset DISPLAY WAYLAND_DISPLAY WAYLAND_SOCKET DBUS_SESSION_BUS_ADDRESS
 	trap 'chown -R "$HOST_UID:$HOST_GID" "$OUT"' EXIT
@@ -211,6 +241,7 @@ in_container() {
 	outliving_host
 	window
 	extract_and_run
+	contents
 }
 
 # --- On the host -------------------------------------------------------------

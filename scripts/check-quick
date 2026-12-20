@@ -1,8 +1,11 @@
 #!/usr/bin/env bash
 # The inner loop (CLAUDE.md, docs/GUI.md G§8.4): fmt, clippy, the tests of
-# the crates changed since main (nextest, then their doc-tests), and nested
-# GUI suites on pixman, many cases at once (each timing-sensitive case
-# alone).
+# the crates changed since main (nextest, then their doc-tests; a change to
+# a file outside the crates that a package test reads runs that test:
+# qrec-gui's package_data for data/, packaging/, flake.nix, Cargo.toml and
+# LICENSE, and qrec-shell's the_packages_leave_out_the_denied_plugins for
+# flake.nix and packaging/appimage/build.sh), and nested GUI suites on
+# pixman, many cases at once (each timing-sensitive case alone).
 #
 #   scripts/check-quick                  the suites of the areas you changed
 #   scripts/check-quick gui_stage ...    these suites (`all`: every one)
@@ -64,7 +67,7 @@ suites_for() {
     crates/qrec-gui/src/picker.rs | crates/qrec-gui/src/settings/projects.rs | */components/picker.css | crates/qrec-core/src/view/picker* | crates/qrec-shell/src/projects.rs) echo gui_picker ;;
     crates/qrec-gui/src/palette.rs | crates/qrec-gui/src/cheatsheet.rs | crates/qrec-gui/src/settings/* | crates/qrec-gui/src/widgets/theme_card.rs | */components/overlays.css)
       echo gui_overlays ;;
-    crates/qrec-gui/src/theme/fonts.rs | crates/qrec-gui/resources/fonts/*) echo gui_text ;;
+    crates/qrec-gui/src/theme/fonts.rs | data/fonts/*) echo gui_text ;;
     crates/qrec-gui/src/theme/* | crates/qrec-gui/resources/theme/* | design/tokens/*) echo gui_themes gui_live ;;
     crates/qrec-gui/src/follow.rs) echo gui_live ;;
     crates/qrec-gui/src/window/announce.rs | crates/qrec-gui/src/keys/*) echo gui_a11y gui_shell ;;
@@ -84,9 +87,15 @@ mapfile -t changed < <({
 } | sort -u)
 
 # The crates changed, and the nextest filter of their tests (the CLI's
-# integration tests are the qrec package's `cli`).
+# integration tests are the qrec package's `cli`; data/install.sh, the
+# fonts, the packages' files and the license metadata, flake.nix's and
+# Cargo.toml's, are qrec-gui's `package_data`; flake.nix's and the
+# AppImage build's lists of the plugins Qrec denies, qrec-shell's drift
+# test).
 packages=()
 filters=()
+package_data=0
+denied_plugins=0
 add_package() {
   local p
   for p in "${packages[@]}"; do [ "$p" = "$1" ] && return; done
@@ -104,6 +113,22 @@ for f in "${changed[@]}"; do
         add_package qrec
         filters+=("(package(qrec) & binary(cli))")
       fi
+      ;;
+    data/* | packaging/* | flake.nix | Cargo.toml | LICENSE)
+      if [ $package_data = 0 ]; then
+        package_data=1
+        add_package qrec-gui
+        filters+=("(package(qrec-gui) & binary(package_data))")
+      fi
+      case "$f" in
+        flake.nix | packaging/appimage/build.sh)
+          if [ $denied_plugins = 0 ]; then
+            denied_plugins=1
+            add_package qrec-shell
+            filters+=("(package(qrec-shell) & test(the_packages_leave_out_the_denied_plugins))")
+          fi
+          ;;
+      esac
       ;;
   esac
 done
@@ -205,9 +230,12 @@ if [ ${#packages[@]} -gt 0 ]; then
   expr=$(printf ' | %s' "${filters[@]}")
   expr=${expr:3}
   step "tests: ${packages[*]}" cargo nextest run --no-fail-fast "${args[@]}" -E "$expr"
-  # nextest runs no doc-tests; the library crates' run here.
+  # nextest runs no doc-tests; the changed library crates' run here.
   docs=()
-  for p in "${packages[@]}"; do [ "$p" = qrec ] || docs+=(-p "$p"); done
+  for p in "${packages[@]}"; do
+    [ "$p" = qrec ] && continue
+    case " ${filters[*]} " in *" package($p) "*) docs+=(-p "$p") ;; esac
+  done
   if [ ${#docs[@]} -gt 0 ]; then
     step "doc-tests" cargo test --doc --no-fail-fast "${docs[@]}"
   fi

@@ -2457,12 +2457,15 @@ its size, mtime, inode or change time changed (`ConfigFile`), and
   when that one is unset, as in the AppImage), so a session's plugin paths
   (NixOS sets one for GNOME, with an unfiltered gst-plugins-bad) are never
   scanned. It
-  installs the bundled fonts next to the binary (`share/qrec/fonts`) and
-  the desktop entry and icons (`data/install.sh`): the pen's app icon
-  (`data/icons/hicolor/`: its scalable SVG and its own PNGs at 16–512 px,
-  the REC glyph as the symbolic icon) and Lucide's license
-  (`share/licenses/qrec/LICENSE-lucide.txt`); the build sandbox runs
-  `qrec-core`'s tests only. Every icon the window shows is the app's own,
+  installs, through `data/install.sh` as every package does, the desktop
+  entry, the icons (the pen's app icon, `data/icons/hicolor/`: its
+  scalable SVG and its own PNGs at 16–512 px; the REC glyph as the
+  symbolic icon), the bundled fonts next to the binary
+  (`share/qrec/fonts`, from `data/fonts/`: upstream's files with their
+  sha256s, THIRD-PARTY.md) and the license texts (Qrec's and Lucide's in
+  `share/licenses/qrec/`, the fonts' OFL texts in
+  `share/licenses/qrec-fonts/`); the build sandbox runs `qrec-core`'s
+  tests only. Every icon the window shows is the app's own,
   a GResource symbolic SVG (the frames' Lucide icons, docs/GUI.md G§5.2);
   Adwaita's and hicolor's themes are there for GTK's and libadwaita's own
   widgets and the app icon.

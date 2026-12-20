@@ -108,19 +108,19 @@
           v4l-utils
         ];
 
-      # The fonts bundled with the GUI (SPEC §15.3, docs/GUI.md G§6.3): the
-      # three variable fonts, found through $QREC_FONT_DIR in the dev shell
-      # and <exe>/../share/qrec/fonts in the package, with their OFL texts
-      # (vendored: the font packages don't install them).
+      # The dev shell's copy of the GUI's fonts (SPEC §15.3, docs/GUI.md
+      # G§6.3), found through $QREC_FONT_DIR: nixpkgs' files. The package
+      # installs data/fonts instead (data/install.sh), whose JetBrains Mono
+      # is upstream's release build; nixpkgs' is built from the same
+      # version's sources and differs.
       qrecFonts =
         pkgs:
         pkgs.runCommand "qrec-fonts" { } ''
-          mkdir -p $out/share/qrec/fonts $out/share/licenses/qrec-fonts
+          mkdir -p $out/share/qrec/fonts
           cp '${pkgs.fraunces}/share/fonts/truetype/Fraunces[SOFT,WONK,opsz,wght].ttf' \
              '${pkgs.atkinson-hyperlegible-next}/share/fonts/truetype/AtkinsonHyperlegibleNext[wght].ttf' \
              '${pkgs.jetbrains-mono}/share/fonts/truetype/JetBrainsMono[wght].ttf' \
              $out/share/qrec/fonts/
-          cp ${./crates/qrec-gui/resources/fonts}/OFL-*.txt $out/share/licenses/qrec-fonts/
         '';
 
       # What the window needs at runtime besides GTK: icon themes (GTK's and
@@ -248,17 +248,12 @@
           cargoTestFlags = [ "-p" "qrec-core" ];
           # Runs before wrapGAppsHook captures the plugin path.
           preBuild = filterGstPluginPath;
-          # The GUI's fonts next to the binary (<exe>/../share/qrec/fonts)
-          # and their licenses; the desktop entry, the hicolor icons and the
-          # icons' license (G§6.4: data/install.sh; the app icon is the pen's,
-          # its SVG and its own PNG renders in data/icons/).
+          # data/install.sh (G§6.4): the desktop entry, the metainfo, the
+          # hicolor icons (the app icon is the pen's, its SVG and its own PNG
+          # renders in data/icons/), the GUI's fonts next to the binary
+          # (<exe>/../share/qrec/fonts, from data/fonts) and the licenses
+          # (share/licenses/qrec and qrec-fonts).
           postInstall = ''
-            mkdir -p $out/share
-            cp -r ${qrecFonts pkgs}/share/qrec $out/share/
-            cp -r ${qrecFonts pkgs}/share/licenses $out/share/
-            # The copies keep the store's read-only modes: install.sh adds
-            # share/licenses/qrec (Lucide's license) next to the fonts'.
-            chmod -R u+w $out/share
             sh data/install.sh $out
             desktop-file-validate $out/share/applications/com.rsensato.qrec.desktop
             appstreamcli validate --no-net $out/share/metainfo/com.rsensato.qrec.metainfo.xml
@@ -297,7 +292,9 @@
           meta = {
             description = "Quick screen and camera recorder with a built-in editor";
             homepage = "https://github.com/luizcarlos1405/qrec";
-            license = pkgs.lib.licenses.gpl3Plus;
+            # Qrec's code, the GUI's fonts, Lucide's icons (Feather's, MIT,
+            # among them): THIRD-PARTY.md.
+            license = with pkgs.lib.licenses; [ gpl3Plus ofl isc mit ];
             mainProgram = "qrec";
             platforms = pkgs.lib.platforms.linux;
           };

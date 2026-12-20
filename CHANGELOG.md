@@ -36,6 +36,12 @@
   is then tried first. Recording still uses the Intel or AMD GPU's VA-API.
   Qrec reads the screens from sysfs, without opening the GPU, and the log
   and `qrec doctor` say when NVIDIA drives one.
+- The Nix package's JetBrains Mono is now upstream's release build, the
+  file the AppImage has always had, instead of nixpkgs' build of the same
+  version. Every package installs the GUI's fonts and their licenses from
+  the source's `data/fonts/` with `data/install.sh`. The AppStream metadata
+  names the licenses of the fonts and icons Qrec ships next to its own:
+  `GPL-3.0-or-later AND OFL-1.1 AND ISC AND MIT`.
 
 ### Fixed
 
@@ -75,6 +81,10 @@
   picker and a picker opened from a window, which then make their own
   settings from yours. Where a portal opens files, it starts the app in
   your session's environment, as before.
+- The AppImage carried no license texts as files: neither Qrec's own
+  license nor Lucide's, and the fonts' OFL texts only inside the program.
+  It now has them where the other packages do, in `share/licenses/qrec`
+  and `share/licenses/qrec-fonts`.
 
 ## 0.2.1 (2026-11-17)
 

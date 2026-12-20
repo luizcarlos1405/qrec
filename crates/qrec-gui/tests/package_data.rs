@@ -1,20 +1,25 @@
-//! The desktop entry and the icons the package installs (docs/GUI.md G§6.4,
-//! `data/`). The entry and the icon are named after the app id (SPEC's App
-//! ID row): the compositor finds the entry from the window's Wayland
-//! `app_id`. `data/install.sh` installs the pen's app icon (`ptPs6`): the
-//! scalable SVG and the pen's own hicolor PNGs in `data/icons/`, which
-//! `tests/art.rs` writes from the export; the symbolic icon is the REC
-//! glyph. The package's build also runs `desktop-file-validate` on the
-//! entry and `appstreamcli validate` on the AppStream metainfo
-//! (`flake.nix`); `install.sh` installs both, and Qrec's license.
+//! The desktop entry, the icons, the fonts and the licenses the package
+//! installs (docs/GUI.md G§6.4, `data/`). The entry and the icon are named
+//! after the app id (SPEC's App ID row): the compositor finds the entry
+//! from the window's Wayland `app_id`. `data/install.sh` installs the pen's
+//! app icon (`ptPs6`): the scalable SVG and the pen's own hicolor PNGs in
+//! `data/icons/`, which `tests/art.rs` writes from the export; the symbolic
+//! icon is the REC glyph. The GUI's fonts are `data/fonts/` (fonts.rs's
+//! `FILES`, with `SHA256SUMS` and their OFL texts; THIRD-PARTY.md says where
+//! each comes from), the one copy every package installs through
+//! `install.sh`. The package's build also runs `desktop-file-validate` on
+//! the entry and `appstreamcli validate` on the AppStream metainfo
+//! (`flake.nix`); `install.sh` installs both, and the license texts.
 
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::time::Duration;
 
+use qrec_core::hash::sha256_hex;
 use qrec_gui::app::APP_ID;
-use qrec_shell::testkit::run_tool;
+use qrec_gui::theme::fonts::FILES;
+use qrec_shell::testkit::{ToolOutput, run_tool};
 
 fn repo() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../..")
@@ -70,25 +75,256 @@ fn the_desktop_entry_names_the_app() {
     }
 }
 
+/// The licenses of what the package holds (THIRD-PARTY.md), each with
+/// nixpkgs' name for it (`lib.licenses.<name>.spdxId`): Qrec's code (the
+/// workspace's), the GUI's fonts, and Lucide's icons, MIT for those derived
+/// from Feather.
+const LICENSES: [(&str, &str); 4] = [
+    ("GPL-3.0-or-later", "gpl3Plus"),
+    ("OFL-1.1", "ofl"),
+    ("ISC", "isc"),
+    ("MIT", "mit"),
+];
+
 /// The AppStream metainfo (software centers, the AppImage) is the app id's,
-/// launches its desktop entry and states the workspace's license.
+/// launches its desktop entry and states the licenses of what ships.
 #[test]
 fn the_metainfo_names_the_app() {
     let path = repo().join(format!("data/{APP_ID}.metainfo.xml"));
     let text = fs::read_to_string(&path).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
+    let spdx: Vec<&str> = LICENSES.iter().map(|(spdx, _)| *spdx).collect();
     for wanted in [
         format!("<id>{APP_ID}</id>"),
         format!("<launchable type=\"desktop-id\">{APP_ID}.desktop</launchable>"),
-        "<project_license>GPL-3.0-or-later</project_license>".to_owned(),
+        format!("<project_license>{}</project_license>", spdx.join(" AND ")),
         "<binary>qrec</binary>".to_owned(),
     ] {
         assert!(text.contains(&wanted), "{}: no {wanted}", path.display());
     }
+}
+
+/// The packages name the same licenses: Qrec's is the workspace's (the
+/// crates' `license`), and the Nix package's `meta.license` lists the
+/// metainfo's, in their order, however the list is laid out (`nix fmt`
+/// puts each name on a line of its own).
+#[test]
+fn the_packages_name_the_same_licenses() {
     let cargo = fs::read_to_string(repo().join("Cargo.toml")).expect("the workspace manifest");
-    assert!(
-        cargo.contains("license = \"GPL-3.0-or-later\""),
-        "the metainfo's project_license is the workspace's"
-    );
+    let qrec = format!("license = \"{}\"", LICENSES[0].0);
+    assert!(cargo.contains(&qrec), "the workspace's license: {qrec}");
+    let flake = fs::read_to_string(repo().join("flake.nix")).expect("flake.nix");
+    let nix: Vec<&str> = LICENSES.iter().map(|(_, nix)| *nix).collect();
+    let meta = "license = with pkgs.lib.licenses;";
+    let wanted = format!("{meta} [ {} ];", nix.join(" "));
+    let starts: Vec<&str> = flake.split(meta).skip(1).collect();
+    let [after] = starts.as_slice() else {
+        panic!("flake.nix has one `{meta}`, the package's: {wanted}");
+    };
+    // The names between the brackets, `#` comments left out.
+    let listed: Option<Vec<&str>> = after
+        .trim_start()
+        .strip_prefix('[')
+        .and_then(|rest| rest.split_once(']'))
+        .map(|(list, _)| {
+            list.lines()
+                .map(|line| line.split_once('#').map_or(line, |(names, _)| names))
+                .flat_map(str::split_whitespace)
+                .collect()
+        });
+    assert_eq!(listed, Some(nix), "flake.nix's meta.license: {wanted}");
+}
+
+/// The family in a font file's name (`Fraunces[…].ttf`: `Fraunces`), which
+/// names its OFL text (`OFL-Fraunces.txt`).
+fn family(file: &str) -> &str {
+    file.split_once('[').map_or(file, |(family, _)| family)
+}
+
+/// The names in `dir`, sorted.
+fn names(dir: &Path) -> Vec<String> {
+    let mut names: Vec<String> = fs::read_dir(dir)
+        .unwrap_or_else(|e| panic!("{}: {e}", dir.display()))
+        .map(|entry| {
+            entry
+                .expect("a folder entry")
+                .file_name()
+                .to_string_lossy()
+                .into_owned()
+        })
+        .collect();
+    names.sort();
+    names
+}
+
+/// fonts.rs's [`FILES`], sorted.
+fn font_files() -> Vec<String> {
+    let mut files: Vec<String> = FILES.iter().map(|file| (*file).to_owned()).collect();
+    files.sort();
+    files
+}
+
+/// data/fonts holds the files the GUI loads (fonts.rs's `FILES`), each the
+/// upstream file whose sha256 `SHA256SUMS` gives (THIRD-PARTY.md), their OFL
+/// texts, each starting with its font's copyright line, and nothing else.
+#[test]
+fn data_fonts_are_the_guis_files_with_their_hashes() {
+    let dir = repo().join("data/fonts");
+    let ofl = FILES.iter().map(|file| format!("OFL-{}.txt", family(file)));
+    let mut wanted: Vec<String> = font_files()
+        .into_iter()
+        .chain(ofl)
+        .chain(["SHA256SUMS".to_owned()])
+        .collect();
+    wanted.sort();
+    assert_eq!(names(&dir), wanted);
+
+    // sha256sum's format, `<sha256>  <file>`: `sha256sum -c` checks it.
+    let sums = fs::read_to_string(dir.join("SHA256SUMS")).expect("SHA256SUMS");
+    let listed: Vec<(&str, &str)> = sums
+        .lines()
+        .map(|line| {
+            line.split_once("  ")
+                .filter(|(sum, _)| {
+                    sum.len() == 64
+                        && sum
+                            .bytes()
+                            .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+                })
+                .unwrap_or_else(|| panic!("not `<sha256>  <file>`: {line:?}"))
+        })
+        .collect();
+    let mut files: Vec<String> = listed.iter().map(|(_, file)| (*file).to_owned()).collect();
+    files.sort();
+    assert_eq!(files, font_files(), "each font once:\n{sums}");
+    for (sum, file) in listed {
+        let bytes = fs::read(dir.join(file)).unwrap_or_else(|e| panic!("{file}: {e}"));
+        assert_eq!(
+            sum,
+            sha256_hex(&bytes),
+            "{file} isn't the file SHA256SUMS names"
+        );
+    }
+
+    // Each font's OFL text starts with that font's copyright notice, which
+    // the OFL asks to go with it: its first line names the family the file
+    // name does (`OFL-JetBrainsMono.txt`: "… The JetBrains Mono Project
+    // Authors …"), so another family's text doesn't pass for it.
+    for file in FILES {
+        let family = family(file);
+        let text = format!("OFL-{family}.txt");
+        let license = fs::read_to_string(dir.join(&text)).unwrap_or_else(|e| panic!("{text}: {e}"));
+        let first = license.lines().next().unwrap_or_default();
+        let squeezed: String = first.split_whitespace().collect();
+        assert!(
+            first.starts_with("Copyright ")
+                && squeezed.contains(family)
+                && license.contains("SIL Open Font License, Version 1.1"),
+            "{text}: {family}'s copyright line, then the OFL 1.1; its first line is {first:?}"
+        );
+    }
+}
+
+/// `sh data/install.sh <prefix> <args…>`.
+fn install_sh(prefix: &Path, args: &[&str]) -> ToolOutput {
+    run_tool(
+        Command::new("sh")
+            .arg(repo().join("data/install.sh"))
+            .arg(prefix)
+            .args(args),
+        Duration::from_secs(60),
+    )
+}
+
+/// Installed files by name, each with its source.
+type Copies = Vec<(String, PathBuf)>;
+
+/// The license texts install.sh installs: Qrec's and Lucide's, then the
+/// fonts' OFL texts.
+fn license_texts() -> (Copies, Copies) {
+    let root = repo();
+    let qrec = vec![
+        ("LICENSE".to_owned(), root.join("LICENSE")),
+        (
+            "LICENSE-lucide.txt".to_owned(),
+            root.join("crates/qrec-gui/resources/icons/LICENSE-lucide.txt"),
+        ),
+    ];
+    let fonts = FILES
+        .iter()
+        .map(|file| {
+            let text = format!("OFL-{}.txt", family(file));
+            let source = root.join("data/fonts").join(&text);
+            (text, source)
+        })
+        .collect();
+    (qrec, fonts)
+}
+
+/// `dir` holds exactly `files`, each byte for byte its source.
+fn assert_copies(dir: &Path, files: &[(String, PathBuf)]) {
+    let mut wanted: Vec<String> = files.iter().map(|(name, _)| name.clone()).collect();
+    wanted.sort();
+    assert_eq!(names(dir), wanted, "{}", dir.display());
+    for (name, source) in files {
+        let copy = dir.join(name);
+        let bytes = fs::read(&copy).unwrap_or_else(|e| panic!("{}: {e}", copy.display()));
+        let wanted = fs::read(source).unwrap_or_else(|e| panic!("{}: {e}", source.display()));
+        assert!(
+            bytes == wanted,
+            "{} isn't {}",
+            copy.display(),
+            source.display()
+        );
+    }
+}
+
+/// install.sh puts the fonts where the GUI looks (<prefix>/share/qrec/fonts,
+/// beside <prefix>/bin), byte for byte data/fonts', and the license texts in
+/// share/licenses: Qrec's and Lucide's in qrec/, the fonts' OFL texts in
+/// qrec-fonts/. The prefix has a space and glob characters, as the fonts'
+/// names do.
+#[test]
+fn install_sh_installs_the_fonts_and_the_licenses() {
+    let temp = tempfile::tempdir().expect("a temp folder");
+    let prefix = temp.path().join("a b[1]");
+    let out = install_sh(&prefix, &[]);
+    assert!(out.status.success(), "install.sh: {}", out.stderr);
+
+    let fonts: Copies = FILES
+        .iter()
+        .map(|file| ((*file).to_owned(), repo().join("data/fonts").join(file)))
+        .collect();
+    assert_copies(&prefix.join("share/qrec/fonts"), &fonts);
+    let licenses = prefix.join("share/licenses");
+    assert_eq!(names(&licenses), ["qrec", "qrec-fonts"]);
+    let (qrec, font_licenses) = license_texts();
+    assert_copies(&licenses.join("qrec"), &qrec);
+    assert_copies(&licenses.join("qrec-fonts"), &font_licenses);
+}
+
+/// With a license folder name (Flatpak's share/licenses/<app-id>),
+/// install.sh puts every license text in that folder, and makes neither
+/// qrec/ nor qrec-fonts/; the fonts stay where the GUI looks. A name that
+/// isn't one folder, or one argument too many, is refused before anything
+/// is installed.
+#[test]
+fn install_sh_puts_every_license_in_the_folder_it_is_given() {
+    let temp = tempfile::tempdir().expect("a temp folder");
+    let prefix = temp.path().join("app");
+    let out = install_sh(&prefix, &[APP_ID]);
+    assert!(out.status.success(), "install.sh: {}", out.stderr);
+    let licenses = prefix.join("share/licenses");
+    assert_eq!(names(&licenses), [APP_ID]);
+    let (qrec, fonts) = license_texts();
+    assert_copies(&licenses.join(APP_ID), &[qrec, fonts].concat());
+    assert_eq!(names(&prefix.join("share/qrec/fonts")), font_files());
+
+    for args in [&[""][..], &["."], &[".."], &["a/b"], &[APP_ID, "more"]] {
+        let refused = temp.path().join("refused");
+        let out = install_sh(&refused, args);
+        assert_eq!(out.status.code(), Some(2), "{args:?}: {}", out.stderr);
+        assert!(!refused.exists(), "{args:?}: nothing installed");
+    }
 }
 
 /// A PNG's width and height (its IHDR).

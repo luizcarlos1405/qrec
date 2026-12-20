@@ -616,9 +616,9 @@ const DEV_SHELL_PATHS: [&str; 14] = [
     "LD_LIBRARY_PATH",
 ];
 
-/// The files the package installs besides the binary: the desktop entry
-/// (the source's, so a stale `result` fails here), the hicolor icons, the
-/// fonts and their licenses.
+/// The files the package installs besides the binary (data/install.sh):
+/// the desktop entry and the fonts with their OFL texts (the sources', so
+/// a stale `result` fails here), the hicolor icons and the licenses.
 fn assert_package_files(package: &Path) {
     let id = qrec_gui::app::APP_ID;
     let entry = package.join(format!("share/applications/{id}.desktop"));
@@ -645,14 +645,47 @@ fn assert_package_files(package: &Path) {
     assert!(symbolic.is_file(), "{}", symbolic.display());
     let lucide = package.join("share/licenses/qrec/LICENSE-lucide.txt");
     assert!(lucide.is_file(), "the icons' license: {}", lucide.display());
+    let license = package.join("share/licenses/qrec/LICENSE");
+    assert!(license.is_file(), "Qrec's license: {}", license.display());
+    // The fonts and their OFL texts are data/fonts' (data/install.sh), byte
+    // for byte: a package with other fonts (nixpkgs') is stale.
+    let data_fonts = repo().join("data/fonts");
+    let same = |installed: &Path, source: &Path| {
+        let source = fs::read(source).unwrap_or_else(|e| panic!("{}: {e}", source.display()));
+        assert!(
+            fs::read(installed).is_ok_and(|bytes| bytes == source),
+            "{} isn't data/fonts' (a stale result?)",
+            installed.display()
+        );
+    };
+    let mut texts = Vec::new();
     for file in qrec_gui::theme::fonts::FILES {
-        let font = package.join("share/qrec/fonts").join(file);
-        assert!(font.is_file(), "{}", font.display());
+        same(
+            &package.join("share/qrec/fonts").join(file),
+            &data_fonts.join(file),
+        );
+        let family = file.split_once('[').map_or(file, |(family, _)| family);
+        texts.push(format!("OFL-{family}.txt"));
     }
-    let licenses = fs::read_dir(package.join("share/licenses/qrec-fonts"))
-        .map(Iterator::count)
+    texts.sort();
+    let licenses = package.join("share/licenses/qrec-fonts");
+    let mut found: Vec<String> = fs::read_dir(&licenses)
+        .map(|dir| {
+            dir.flatten()
+                .map(|entry| entry.file_name().to_string_lossy().into_owned())
+                .collect()
+        })
         .unwrap_or_default();
-    assert_eq!(licenses, 3, "the fonts' OFL texts");
+    found.sort();
+    assert_eq!(
+        found,
+        texts,
+        "the fonts' OFL texts in {}",
+        licenses.display()
+    );
+    for text in &texts {
+        same(&licenses.join(text), &data_fonts.join(text));
+    }
 }
 
 /// The wrapper (`bin/qrec`) sets the plugin path (the filtered

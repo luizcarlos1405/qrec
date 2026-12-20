@@ -41,13 +41,27 @@ jobs:
       - uses: actions/checkout@v4
 
       # The builder image (Arch with one archive day's packages, 3 GB) and
-      # cargo's downloads and build, between runs.
+      # cargo's downloads and build, between runs. The image's key is what
+      # makes it: build.sh's definitions of the base image, the archive day,
+      # BUILDER_REVISION, PACKAGES and the debloated packages, and its
+      # prepare_builder. Editing the rest of build.sh keeps the image.
+      - name: The builder image's inputs
+        id: builder-inputs
+        run: |
+          inputs=$RUNNER_TEMP/builder-inputs
+          sed -n -e '/^ARCH_IMAGE=/p' -e '/^ARCH_SNAPSHOT=/p' -e '/^DEBLOATED_URL=/p' \
+            -e '/^BUILDER_REVISION=/p' -e '/^PACKAGES="$/,/^"$/p' -e '/^DEBLOATED=/p' \
+            -e '/^prepare_builder() {$/,/^}$/p' packaging/appimage/build.sh > "$inputs"
+          for name in ARCH_IMAGE= ARCH_SNAPSHOT= DEBLOATED_URL= BUILDER_REVISION= 'PACKAGES="' DEBLOATED= 'prepare_builder() {'; do
+            grep -q "^$name" "$inputs" || { echo "build.sh has no $name line" >&2; exit 1; }
+          done
+          echo "hash=$(sha256sum < "$inputs" | cut -c1-16)" >> "$GITHUB_OUTPUT"
       - name: Cache the builder image
         id: builder
         uses: actions/cache@v4
         with:
           path: tmp/appimage-builder.tar.zst
-          key: appimage-builder-${{ hashFiles('packaging/appimage/build.sh') }}
+          key: appimage-builder-${{ steps.builder-inputs.outputs.hash }}
       - name: Load the builder image
         if: steps.builder.outputs.cache-hit == 'true'
         run: zstd -dc tmp/appimage-builder.tar.zst | docker load
