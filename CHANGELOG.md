@@ -12,6 +12,10 @@
   PRIME output), both say so, and how to give EGL to NVIDIA's driver:
   `__EGL_VENDOR_LIBRARY_FILENAMES`, which Qrec leaves alone when you set
   it.
+- README explains how to build Qrec from source on Arch, Debian testing
+  and Ubuntu 26.04 and install it under `/usr/local` or `~/.local`: the
+  packages that build it and those it runs with (kept as lists in
+  `packaging/distros/`), then `cargo build` and `data/install.sh`.
 
 ### Changed
 

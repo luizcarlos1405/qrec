@@ -10,6 +10,8 @@
 //! `install.sh`. The package's build also runs `desktop-file-validate` on
 //! the entry and `appstreamcli validate` on the AppStream metainfo
 //! (`flake.nix`); `install.sh` installs both, and the license texts.
+//! README's "From source on Arch, Debian testing or Ubuntu 26.04" installs
+//! the package lists in `packaging/distros/`, each as it is there.
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -447,4 +449,98 @@ fn install_sh_installs_the_pens_app_icon() {
         "{}",
         license.display()
     );
+}
+
+/// The package lists in packaging/distros, each with the command README
+/// installs it with: what builds Qrec and what it runs with, on Arch and on
+/// Debian testing and Ubuntu 26.04 (one pair for both: the same names, and
+/// gstreamer1.0-plugins-bad brings the VA plugin on each).
+const DISTRO_LISTS: [(&str, &str); 4] = [
+    ("arch-build.txt", "sudo pacman -S --needed"),
+    ("arch-run.txt", "sudo pacman -S --needed"),
+    ("apt-build.txt", "sudo apt install"),
+    ("apt-run.txt", "sudo apt install"),
+];
+
+/// A package list's names, in order: one per line, `#` starting a comment
+/// that runs to the end of its line; blank lines don't count.
+fn list_packages(list: &Path) -> Vec<String> {
+    let text = fs::read_to_string(list).unwrap_or_else(|e| panic!("{}: {e}", list.display()));
+    text.lines()
+        .map(|line| line.split_once('#').map_or(line, |(name, _)| name).trim())
+        .filter(|name| !name.is_empty())
+        .map(|name| {
+            // The characters Debian's and Arch's package names have.
+            let one = name.starts_with(|c: char| c.is_ascii_lowercase() || c.is_ascii_digit())
+                && name
+                    .bytes()
+                    .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b"+-.@_".contains(&b));
+            assert!(
+                one,
+                "{}: one package name per line, not {name:?}",
+                list.display()
+            );
+            name.to_owned()
+        })
+        .collect()
+}
+
+/// `text`'s lines as a shell reads them: a line that ends in `\` goes on
+/// with the next one, whose indent becomes one space.
+fn shell_lines(text: &str) -> Vec<String> {
+    let mut lines = Vec::new();
+    let mut open: Option<String> = None;
+    for line in text.lines() {
+        let line = match open.take() {
+            Some(start) => format!("{start} {}", line.trim_start()),
+            None => line.to_owned(),
+        };
+        match line.strip_suffix('\\') {
+            Some(start) => open = Some(start.trim_end().to_owned()),
+            None => lines.push(line),
+        }
+    }
+    lines.extend(open);
+    lines
+}
+
+/// README installs each list of packaging/distros as it is: one of its
+/// lines, `\` continuations joined, is the list's command and then the
+/// list's names in the list's order, and nothing else. packaging/distros
+/// holds no list README doesn't install, and a list names each package
+/// once. The command is made from the list and looked for; README's lines
+/// are never picked by their first words, which other commands share (the
+/// .deb's `sudo apt install ./qrec_…deb`).
+#[test]
+fn readme_installs_each_package_list_as_it_is() {
+    let dir = repo().join("packaging/distros");
+    let mut wanted: Vec<String> = DISTRO_LISTS
+        .iter()
+        .map(|(list, _)| (*list).to_owned())
+        .collect();
+    wanted.sort();
+    let lists: Vec<String> = names(&dir)
+        .into_iter()
+        .filter(|name| name.ends_with(".txt"))
+        .collect();
+    assert_eq!(lists, wanted, "the lists README installs");
+
+    let readme = fs::read_to_string(repo().join("README.md")).expect("README.md");
+    let lines = shell_lines(&readme);
+    for (list, install) in DISTRO_LISTS {
+        let packages = list_packages(&dir.join(list));
+        assert!(!packages.is_empty(), "{list} names no package");
+        for (at, package) in packages.iter().enumerate() {
+            assert!(
+                !packages[..at].contains(package),
+                "{list} names {package} twice"
+            );
+        }
+        let command = format!("{install} {}", packages.join(" "));
+        assert!(
+            lines.iter().any(|line| line.trim() == command),
+            "README.md doesn't install packaging/distros/{list} as it is; it needs \
+             this line (wrapped with \\ if you like):\n{command}"
+        );
+    }
 }

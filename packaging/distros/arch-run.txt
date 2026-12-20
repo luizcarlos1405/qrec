@@ -1,0 +1,22 @@
+# The packages Qrec runs with on Arch Linux, every feature included, one
+# per line ('#' starts a comment). README.md's "From source on Arch,
+# Debian testing or Ubuntu 26.04" installs exactly these, in this order,
+# with `sudo pacman -S --needed` (crates/qrec-gui/tests/package_data.rs
+# checks it). On their own they hold every library the binary links. The
+# desktop brings the rest: its portal backend, PipeWire and a sound server.
+# gst-plugins-bad isn't here: its openh264enc records only where x264enc
+# is missing.
+libadwaita             # linked; nothing else here depends on it
+gst-editing-services   # GES: linked, and its nle and ges plugins
+gst-plugins-base-libs  # compositor, videorate, videoconvertscale, app, ...
+gst-plugins-good       # v4l2src, pulsesrc, ximagesrc, matroska, flac, ...
+gst-plugins-bad-libs   # h264parse
+gst-plugins-ugly       # x264enc: records on the CPU
+gst-libav              # avdec_h264: the editor plays the takes
+gst-plugin-gtk4        # gtk4paintablesink: the window's canvas
+gst-plugin-pipewire    # pipewiresrc: screens on Wayland
+gst-plugin-va          # records with Intel and AMD GPUs (VA-API)
+ffmpeg                 # exports; ffprobe reads the takes
+libpulse               # pactl: lists the mics and system audio
+wl-clipboard           # wl-copy: a copied frame stays after Qrec quits
+xdg-desktop-portal     # screens on Wayland, with the desktop's backend

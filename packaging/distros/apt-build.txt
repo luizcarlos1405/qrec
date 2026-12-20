@@ -1,0 +1,15 @@
+# The packages that build Qrec from source on Debian testing and Ubuntu
+# 26.04, one per line ('#' starts a comment). README.md's "From source on
+# Arch, Debian testing or Ubuntu 26.04" installs exactly these, in this
+# order, with `sudo apt install` (crates/qrec-gui/tests/package_data.rs
+# checks it). apt-run.txt holds every library Qrec links, so these may go
+# once it is built.
+cargo
+rustc                             # with gcc, binutils and libc6-dev
+pkgconf
+libglib2.0-dev-bin                # glib-compile-resources (qrec-gui's build.rs)
+libgtk-4-dev
+libadwaita-1-dev
+libgstreamer1.0-dev
+libgstreamer-plugins-base1.0-dev  # app, video, audio, pbutils and allocators
+libges-1.0-dev                    # GES

@@ -2,10 +2,11 @@
 # The inner loop (CLAUDE.md, docs/GUI.md G§8.4): fmt, clippy, the tests of
 # the crates changed since main (nextest, then their doc-tests; a change to
 # a file outside the crates that a package test reads runs that test:
-# qrec-gui's package_data for data/, packaging/, flake.nix, Cargo.toml and
-# LICENSE, and qrec-shell's the_packages_leave_out_the_denied_plugins for
-# flake.nix and packaging/appimage/build.sh), and nested GUI suites on
-# pixman, many cases at once (each timing-sensitive case alone).
+# qrec-gui's package_data for data/, packaging/, README.md, flake.nix,
+# Cargo.toml and LICENSE, and qrec-shell's
+# the_packages_leave_out_the_denied_plugins for flake.nix and
+# packaging/appimage/build.sh), and nested GUI suites on pixman, many cases
+# at once (each timing-sensitive case alone).
 #
 #   scripts/check-quick                  the suites of the areas you changed
 #   scripts/check-quick gui_stage ...    these suites (`all`: every one)
@@ -91,10 +92,10 @@ mapfile -t changed < <({
 
 # The crates changed, and the nextest filter of their tests (the CLI's
 # integration tests are the qrec package's `cli`; data/install.sh, the
-# fonts, the packages' files and the license metadata, flake.nix's and
-# Cargo.toml's, are qrec-gui's `package_data`; flake.nix's and the
-# AppImage build's lists of the plugins Qrec denies, qrec-shell's drift
-# test).
+# fonts, the packages' files, README's package lists and the license
+# metadata, flake.nix's and Cargo.toml's, are qrec-gui's `package_data`;
+# flake.nix's and the AppImage build's lists of the plugins Qrec denies,
+# qrec-shell's drift test).
 packages=()
 filters=()
 package_data=0
@@ -117,7 +118,7 @@ for f in "${changed[@]}"; do
         filters+=("(package(qrec) & binary(cli))")
       fi
       ;;
-    data/* | packaging/* | flake.nix | Cargo.toml | LICENSE)
+    data/* | packaging/* | README.md | flake.nix | Cargo.toml | LICENSE)
       if [ $package_data = 0 ]; then
         package_data=1
         add_package qrec-gui

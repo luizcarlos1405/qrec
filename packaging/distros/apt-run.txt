@@ -1,0 +1,21 @@
+# The packages Qrec runs with on Debian testing and Ubuntu 26.04, every
+# feature included, one per line ('#' starts a comment). README.md's "From
+# source on Arch, Debian testing or Ubuntu 26.04" installs exactly these,
+# in this order, with `sudo apt install` (crates/qrec-gui/tests/
+# package_data.rs checks it). On their own they hold every library the
+# binary links. The desktop brings the rest: its portal backend, PipeWire
+# and a sound server.
+libadwaita-1-0             # linked; nothing else here depends on it
+libges-1.0-0               # GES: linked, and its nle and ges plugins
+gstreamer1.0-plugins-base  # compositor, videorate, videoconvertscale, app, ...
+gstreamer1.0-plugins-good  # v4l2src, pulsesrc, ximagesrc, matroska, flac, ...
+gstreamer1.0-plugins-bad   # h264parse, openh264 and the VA plugin (on Ubuntu
+                           # in gstreamer1.0-plugins-extra, which it pulls in)
+gstreamer1.0-plugins-ugly  # x264enc: records on the CPU
+gstreamer1.0-libav         # avdec_h264: the editor plays the takes
+gstreamer1.0-gtk4          # gtk4paintablesink: the window's canvas
+gstreamer1.0-pipewire      # pipewiresrc: screens on Wayland
+ffmpeg                     # exports; ffprobe reads the takes
+pulseaudio-utils           # pactl: lists the mics and system audio
+wl-clipboard               # wl-copy: a copied frame stays after Qrec quits
+xdg-desktop-portal         # screens on Wayland, with the desktop's backend

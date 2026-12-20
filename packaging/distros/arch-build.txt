@@ -1,0 +1,14 @@
+# The packages that build Qrec from source on Arch Linux, one per line
+# ('#' starts a comment). README.md's "From source on Arch, Debian testing
+# or Ubuntu 26.04" installs exactly these, in this order, with
+# `sudo pacman -S --needed` (crates/qrec-gui/tests/package_data.rs checks
+# it). Arch's packages carry their headers, so the libraries Qrec links
+# are in arch-run.txt as well.
+base-devel             # cc, ld and pkg-config
+rust                   # rustc and cargo
+glib2                  # glib-compile-resources (qrec-gui's build.rs)
+gtk4
+libadwaita
+gstreamer
+gst-plugins-base-libs  # GStreamer's app, video, audio, pbutils and allocators
+gst-editing-services   # GES

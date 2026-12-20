@@ -84,10 +84,11 @@ these frames (docs/GUI.md G§7.2)._
 
 Qrec needs Linux with GTK 4.22 and libadwaita 1.9 or newer, GStreamer 1.24
 or newer and ffmpeg. It runs from an AppImage, which brings all of that
-along, or from the Nix flake (below): there are no distribution packages or
-Flatpak yet. Only niri has been tested on a real session. "Expected to work"
-means the loop should (record a screen and a mic, edit, export), but nobody
-has tried it there yet.
+along, from the Nix flake, or built from source on Arch, Debian testing or
+Ubuntu 26.04 (below): there are no distribution packages or Flatpak yet.
+Only niri has been tested on a real session. "Expected to work" means the
+loop should (record a screen and a mic, edit, export), but nobody has tried
+it there yet.
 
 | Desktop | Screens through | State |
 | --- | --- | --- |
@@ -192,6 +193,8 @@ An AUR package and a .deb are on the way (issue #9).
 
 ## Build and run
 
+### In the Nix dev shell
+
 Everything comes from the Nix flake (GStreamer, GTK and Rust aren't
 installed system-wide):
 
@@ -201,6 +204,89 @@ cargo build            # target/debug/qrec
 nix build              # the packaged, wrapped binary in ./result/bin/qrec
 nix run . -- --help
 ```
+
+### From source on Arch, Debian testing or Ubuntu 26.04
+
+These distributions have what Qrec builds with: Rust 1.92, GTK 4.22,
+libadwaita 1.9 and GStreamer 1.24, or newer. On older releases,
+`cargo build` stops at pkg-config's version check: use the AppImage there.
+The lists below are the files in `packaging/distros/`, which note what a
+package is for where its name doesn't say.
+
+On Arch Linux, whose packages carry their headers (so the libraries are in
+both lists):
+
+```sh
+# to build
+sudo pacman -S --needed base-devel rust glib2 gtk4 libadwaita gstreamer \
+  gst-plugins-base-libs gst-editing-services
+# to run
+sudo pacman -S --needed libadwaita gst-editing-services gst-plugins-base-libs \
+  gst-plugins-good gst-plugins-bad-libs gst-plugins-ugly gst-libav \
+  gst-plugin-gtk4 gst-plugin-pipewire gst-plugin-va ffmpeg libpulse \
+  wl-clipboard xdg-desktop-portal
+```
+
+On Debian testing or Ubuntu 26.04 (on Ubuntu, several are in universe):
+
+```sh
+# to build (removable once Qrec is built)
+sudo apt install cargo rustc pkgconf libglib2.0-dev-bin libgtk-4-dev \
+  libadwaita-1-dev libgstreamer1.0-dev libgstreamer-plugins-base1.0-dev \
+  libges-1.0-dev
+# to run
+sudo apt install libadwaita-1-0 libges-1.0-0 gstreamer1.0-plugins-base \
+  gstreamer1.0-plugins-good gstreamer1.0-plugins-bad gstreamer1.0-plugins-ugly \
+  gstreamer1.0-libav gstreamer1.0-gtk4 gstreamer1.0-pipewire ffmpeg \
+  pulseaudio-utils wl-clipboard xdg-desktop-portal
+```
+
+Then, in this checkout, build Qrec, install it under `/usr/local` and let
+it check the machine:
+
+```sh
+cargo build --release --locked
+sudo install -Dm755 target/release/qrec /usr/local/bin/qrec
+sudo sh data/install.sh /usr/local   # the desktop entry, icons, the GUI's fonts, licenses
+qrec doctor                          # checks every dependency, names what is missing
+```
+
+- Rust from rustup works too: on Arch, leave `rust` out; on Debian and
+  Ubuntu, put `build-essential` (the C linker) in place of `cargo rustc`.
+- For yourself alone, without sudo: `install -Dm755 target/release/qrec
+  ~/.local/bin/qrec` and `sh data/install.sh ~/.local`. The launcher's
+  entry runs `qrec` from `PATH`, so `~/.local/bin` must be on your
+  session's `PATH`.
+- The window looks for its fonts in `share/qrec/fonts` next to the `bin/`
+  that holds the binary (for a symlink, the file it points to), so install
+  both under one prefix. To run `target/release/qrec` where it is:
+  `QREC_FONT_DIR=$PWD/data/fonts target/release/qrec`. Without them it
+  draws with fallback fonts.
+- To uninstall, delete `bin/qrec` and the files `data/install.sh` lists at
+  its top, under the same prefix.
+- What some of the run lists' packages are for:
+  - libadwaita and GES (gst-editing-services, libges-1.0-0) are libraries
+    Qrec links: the run list names them so that it holds every library
+    Qrec needs without the build list.
+  - x264enc (the -ugly plugins) records on the CPU. GStreamer's VA plugin
+    records with an Intel or AMD GPU, given the GPU's VA-API driver:
+    intel-media-driver or mesa on Arch, intel-media-va-driver or
+    mesa-va-drivers on Debian and Ubuntu (`qrec doctor` says which encoder
+    records). The VA plugin is gst-plugin-va on Arch, in
+    gstreamer1.0-plugins-bad on Debian, and on Ubuntu in
+    gstreamer1.0-plugins-extra, which -bad pulls in. Arch's gst-plugins-bad
+    isn't listed: its openh264enc records only where x264enc is missing.
+  - gst-libav's avdec_h264 lets the editor play the takes.
+  - `pactl` (libpulse on Arch, pulseaudio-utils on Debian and Ubuntu)
+    lists the mics and system audio of the desktop's sound server
+    (PipeWire's pipewire-pulse, or PulseAudio).
+  - `wl-copy` (wl-clipboard) keeps a copied frame on the clipboard after
+    Qrec quits.
+  - Screens on Wayland come through xdg-desktop-portal, PipeWire and the
+    desktop's ScreenCast backend (Supported setups, above), which
+    `qrec doctor` names. The doctor asks the portal for its version with
+    `busctl` (systemd's, on desktops with systemd) or else `gdbus` (glib2
+    on Arch, libglib2.0-bin on Debian and Ubuntu).
 
 ## The window
 
