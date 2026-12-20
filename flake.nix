@@ -108,21 +108,6 @@
           v4l-utils
         ];
 
-      # The dev shell's copy of the GUI's fonts (SPEC §15.3, docs/GUI.md
-      # G§6.3), found through $QREC_FONT_DIR: nixpkgs' files. The package
-      # installs data/fonts instead (data/install.sh), whose JetBrains Mono
-      # is upstream's release build; nixpkgs' is built from the same
-      # version's sources and differs.
-      qrecFonts =
-        pkgs:
-        pkgs.runCommand "qrec-fonts" { } ''
-          mkdir -p $out/share/qrec/fonts
-          cp '${pkgs.fraunces}/share/fonts/truetype/Fraunces[SOFT,WONK,opsz,wght].ttf' \
-             '${pkgs.atkinson-hyperlegible-next}/share/fonts/truetype/AtkinsonHyperlegibleNext[wght].ttf' \
-             '${pkgs.jetbrains-mono}/share/fonts/truetype/JetBrainsMono[wght].ttf' \
-             $out/share/qrec/fonts/
-        '';
-
       # What the window needs at runtime besides GTK: icon themes (GTK's and
       # libadwaita's own icons; Qrec's are in its GResource) and the
       # GSettings schemas (wrapGAppsHook4 puts them on XDG_DATA_DIRS for the
@@ -191,9 +176,11 @@
                 fi
               done
             fi
-            # The GUI's bundled fonts (the package installs them next to the
-            # binary instead).
-            export QREC_FONT_DIR=${qrecFonts pkgs}/share/qrec/fonts
+            # The GUI's fonts (SPEC §15.3, docs/GUI.md G§6.3): data/fonts,
+            # the files every package installs next to its binary
+            # (data/install.sh), so the dev shell's windows draw with the
+            # packages' fonts. That folder alone goes to the store.
+            export QREC_FONT_DIR=${./data/fonts}
             # The Mesa the GUI tests draw with (docs/GUI.md G§8.4): this
             # nixpkgs' own, on the glibc of the shell's sway, Xvfb and GTK.
             # The harness pins EGL and GBM to it, never NVIDIA's. Not NixOS's

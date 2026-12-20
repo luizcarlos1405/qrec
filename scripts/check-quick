@@ -67,7 +67,10 @@ suites_for() {
     crates/qrec-gui/src/picker.rs | crates/qrec-gui/src/settings/projects.rs | */components/picker.css | crates/qrec-core/src/view/picker* | crates/qrec-shell/src/projects.rs) echo gui_picker ;;
     crates/qrec-gui/src/palette.rs | crates/qrec-gui/src/cheatsheet.rs | crates/qrec-gui/src/settings/* | crates/qrec-gui/src/widgets/theme_card.rs | */components/overlays.css)
       echo gui_overlays ;;
-    crates/qrec-gui/src/theme/fonts.rs | data/fonts/*) echo gui_text ;;
+    crates/qrec-gui/src/theme/fonts.rs) echo gui_text ;;
+    # The fonts every window draws with, the dev shell's too: gui_text
+    # measures their advances, gui_themes reads their glyphs' ink.
+    data/fonts/*) echo gui_text gui_themes ;;
     crates/qrec-gui/src/theme/* | crates/qrec-gui/resources/theme/* | design/tokens/*) echo gui_themes gui_live ;;
     crates/qrec-gui/src/follow.rs) echo gui_live ;;
     crates/qrec-gui/src/window/announce.rs | crates/qrec-gui/src/keys/*) echo gui_a11y gui_shell ;;

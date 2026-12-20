@@ -1851,11 +1851,12 @@ time; A§8.7 rules for every child).
 - **Fonts** (SPEC §15.3, Q11):
   - bundled files `Fraunces[SOFT,WONK,opsz,wght].ttf`,
     `AtkinsonHyperlegibleNext[wght].ttf`, `JetBrainsMono[wght].ttf` from
-    `$QREC_FONT_DIR`, else `<exe dir>/../share/qrec/fonts`. A package's
-    are `data/fonts/`'s, upstream's variable fonts with their sha256s
+    `$QREC_FONT_DIR`, else `<exe dir>/../share/qrec/fonts`. They are
+    `data/fonts/`'s, upstream's variable fonts with their sha256s
     (`SHA256SUMS`) and OFL texts (THIRD-PARTY.md says where each comes
-    from), which `data/install.sh` installs for every package (G§6.4);
-    the dev shell's are nixpkgs' (G§6.3);
+    from), which `data/install.sh` installs for every package (G§6.4),
+    the dev shell's `$QREC_FONT_DIR` names (G§6.3) and the GUI suites
+    give their windows as it is (G§8.4);
   - registered in `startup`, before any widget:
     `gtk::Label::new(None).pango_context().font_map()?.add_font_file(path)`
     (Pango ≥ 1.56) *(spike)*. Missing files → a warning and the DESIGN
@@ -3784,36 +3785,43 @@ pango = { version = "0.22.9", features = ["v1_56"] }   # FontMap::add_font_file 
 ### G§6.3 devShell (`flake.nix`, WP0b)
 
 ```nix
-# the dev shell's copy of the GUI's fonts (SPEC §15.3): nixpkgs' files
-qrecFonts = pkgs: pkgs.runCommand "qrec-fonts" { } ''
-  mkdir -p $out/share/qrec/fonts
-  cp '${pkgs.fraunces}/share/fonts/truetype/Fraunces[SOFT,WONK,opsz,wght].ttf' \
-     '${pkgs.atkinson-hyperlegible-next}/share/fonts/truetype/AtkinsonHyperlegibleNext[wght].ttf' \
-     '${pkgs.jetbrains-mono}/share/fonts/truetype/JetBrainsMono[wght].ttf' \
-     $out/share/qrec/fonts/
-'';
-
 devShells.default = pkgs.mkShell {
   nativeBuildInputs = [ /* existing */ ] ++ (with pkgs; [ sway grim wtype ]); # nested compositor, capture, keys
   buildInputs = (linkLibs pkgs) ++ (runtimeTools pkgs)
     ++ (with pkgs; [ adwaita-icon-theme hicolor-icon-theme gsettings-desktop-schemas librsvg ]);
   shellHook = filterGstPluginPath + ''
     # (existing lines)
-    export QREC_FONT_DIR=${qrecFonts pkgs}/share/qrec/fonts
+    # the GUI's fonts (SPEC §15.3): data/fonts, the packages' files
+    export QREC_FONT_DIR=${./data/fonts}
     # GSettings schemas and icon themes, as wrapGAppsHook4 does for the package
     export XDG_DATA_DIRS="''${GSETTINGS_SCHEMAS_PATH:-}:${pkgs.adwaita-icon-theme}/share:${pkgs.hicolor-icon-theme}/share:''${XDG_DATA_DIRS:-}"
   '';
 };
 ```
 
-- Font file names are verified in the pinned store (fraunces 1.000,
-  atkinson-hyperlegible-next 2.001-unstable-2025-02-21, jetbrains-mono
-  2.304). The packages install `data/fonts/` instead (G§6.4): its
-  Fraunces and Atkinson Hyperlegible Next are these files byte for byte,
-  but its JetBrains Mono is upstream's release build (303,144 bytes),
-  where nixpkgs builds 2.304 from its sources (290,344 bytes): the dev
-  shell's JetBrains Mono isn't the packages' file. The OFL-1.1 texts,
-  each with its family's copyright line, are in `data/fonts/`.
+- The fonts are `data/fonts/` (G§3.14), the files every package installs
+  (G§6.4), so the dev shell's windows draw with the packages' bytes.
+  `${./data/fonts}` copies that folder alone to the store (791,648 bytes:
+  the three fonts, their OFL texts and `SHA256SUMS`; `fonts.rs` reads
+  only the fonts) when the flake is evaluated, so a changed font reaches
+  the shell once it is entered again (`direnv reload`, or `tmp/devenv.sh`
+  exported again: `use flake` doesn't watch `data/`). The GUI suites
+  don't wait for that: the harness gives its windows `data/fonts` itself
+  (G§8.4), so the suites `check-quick` runs for a changed font draw with
+  it.
+- Until issue #9's Phase 4 the shell copied nixpkgs' files (fraunces
+  1.000, atkinson-hyperlegible-next 2.001-unstable-2025-02-21,
+  jetbrains-mono 2.304): the same Fraunces and Atkinson Hyperlegible
+  Next, but a JetBrains Mono nixpkgs builds from the 2.304 sources
+  (290,344 bytes, against the release build's 303,144). The two have the
+  same advances and vertical metrics (`hmtx`, `hhea`, `OS/2`) and differ
+  in their outlines' encoding, layout tables and names; HarfBuzz shapes
+  them alike, pango-view draws them to the same pixels (10–24 px,
+  weights 400–700, hinting none, slight or full, metrics hinted or
+  not), and `gui_text` (7, 7 and 8 px), `gui_themes` and `gui_smoke`'s
+  steps passed with each, their shots the same but for live content
+  (meters, the test pattern's dot, a take's waveform) and a button's
+  hover.
 - `dbus` (for the tests' private `dbus-daemon`) and `glib` (for
   `glib-compile-resources`) are already in the shell.
 - sway 1.12 and grim 1.5.0 from the pinned nixpkgs worked headless
@@ -5849,8 +5857,10 @@ spike's `run-nested.sh`, copied to `gui_support/scripts/`):
   `GTK_A11Y=none` except for the a11y walk; a private `dbus-daemon` with no
   service activation; `QREC_GUI_TEST=1`; `QREC_FAKE_INVENTORY=design`;
   the harness's Mesa (`__EGL_VENDOR_LIBRARY_FILENAMES` and
-  `GBM_BACKENDS_PATH`, **Mesa** above); `QREC_FONT_DIR` passed through
-  (`TestEnv` drops `QREC_*`), and `QREC_GUI_TEST_FONT_RENDERING` when the
+  `GBM_BACKENDS_PATH`, **Mesa** above); `QREC_FONT_DIR`, the repository's
+  `data/fonts` itself, not the dev shell's store copy, which keeps a
+  changed font's old file until the shell is entered again (G§6.3;
+  `TestEnv` drops `QREC_*`), and `QREC_GUI_TEST_FONT_RENDERING` when the
   test run has it (`gui_support::FONT_RENDERING`, G§3.14; a case's own
   wins); under pixman also `GDK_DISABLE=gl,vulkan`. `gui_text`'s GL case
   gives its windows `GDK_DISABLE=vulkan`, `GSK_RENDERER=gl`,
@@ -6343,8 +6353,11 @@ spike's `run-nested.sh`, copied to `gui_support/scripts/`):
     `window/mod.rs` also runs `gui_x11`, and a change to the sources, the
     capture engine or the testkit's Xvfb the X11 cases of `tests/x11.rs`
     (not nested: the binary on a private Xvfb; `scripts/check-quick x11`
-    by hand). Since its Phase 4, a change under `data/` or `packaging/`,
-    or to `flake.nix`, `Cargo.toml` or `LICENSE` (the license metadata and
+    by hand). Since its Phase 4, a change to `data/fonts/` (the fonts
+    every window draws with: the suites' windows take the folder itself,
+    not the dev shell's copy of it, G§6.3) runs `gui_text` and
+    `gui_themes`; a change under `data/` or `packaging/`, or to
+    `flake.nix`, `Cargo.toml` or `LICENSE` (the license metadata and
     texts), runs `qrec-gui`'s `package_data` tests, and one to `flake.nix`
     or `packaging/appimage/build.sh` also `qrec-shell`'s
     `the_packages_leave_out_the_denied_plugins` (their lists of the denied

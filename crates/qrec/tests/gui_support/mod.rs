@@ -705,10 +705,12 @@ impl Nested {
             }
             (Renderer::Gles2, Session::Sway(_)) => {}
         }
-        // The bundled fonts (the dev shell's; `TestEnv` drops `QREC_*`).
-        if let Some(fonts) = std::env::var_os("QREC_FONT_DIR") {
-            vars.push(("QREC_FONT_DIR", fonts));
-        }
+        // The GUI's fonts: data/fonts itself, the files every package
+        // installs (G§6.3). Not the dev shell's QREC_FONT_DIR, a store copy
+        // made with the dev env: after a font change it keeps the old files
+        // until the shell is entered again, and check-quick runs gui_text
+        // and gui_themes for that change (G§8.4). `TestEnv` drops `QREC_*`.
+        vars.push(("QREC_FONT_DIR", repo().join("data/fonts").into()));
         // Another text setup for every window of the run, if the run names
         // one (G§3.14's text-rendering experiment; a case's own wins).
         if let Some(spec) = std::env::var_os(FONT_RENDERING) {
