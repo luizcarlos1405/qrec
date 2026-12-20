@@ -2137,14 +2137,42 @@ its size, mtime, inode or change time changed (`ConfigFile`), and
   node's vendor stays (`iHD` or `i965`, `radeonsi` or `r600`); another
   vendor's is overridden (logged; `doctor` reports it). Leave it alone only
   when an NVIDIA node is explicitly configured. When an NVIDIA device
-  exists and isn't chosen, also set `VK_DRIVER_FILES` / `VK_ICD_FILENAMES`
-  (chosen vendor) in every process, and `__EGL_VENDOR_LIBRARY_FILENAMES`
-  (Mesa) for the GUI, unless the user set them. The Vulkan pin reaches the
-  window, the CLI (`doctor` included) and the headless host the CLI
-  starts, and the probe children inherit it. An inherited pin that already
-  names the chosen driver in both variables (the headless host inherits
-  the CLI's) stays, noted as such ("already name the chosen GPU's Vulkan
-  driver") rather than as the user's.
+  exists and isn't chosen, and no NVIDIA card drives a screen (below),
+  also set `VK_DRIVER_FILES` / `VK_ICD_FILENAMES` (chosen vendor) in every
+  process, and `__EGL_VENDOR_LIBRARY_FILENAMES` (Mesa) for the GUI, unless
+  the user set them. The Vulkan pin reaches the window, the CLI (`doctor`
+  included) and the headless host the CLI starts, and the probe children
+  inherit it. An inherited pin that already names the chosen driver in
+  both variables (the headless host inherits the CLI's) stays, noted as
+  such ("already name the chosen GPU's Vulkan driver") rather than as the
+  user's.
+  An NVIDIA card drives a screen (`gpu::nvidia_display`, over
+  `gpu::drm_cards`) when one of its connectors' `status` reads `connected`
+  (`/sys/class/drm/cardN-*/status`) or it is the boot VGA device
+  (`cardN/device/boot_vga` is 1: nvidia-drm without modesetting lists no
+  connectors while NVIDIA's X driver drives the screens, and a desktop's
+  compositor or X server renders on its boot GPU). While one does, no
+  process pins EGL or Vulkan away from NVIDIA, noted ("NVIDIA drives a
+  screen (card0: DP-1 connected): EGL and Vulkan aren't pinned away from
+  it"); the user's values and an identical inherited pin stay, noted as
+  above. The pins keep NVIDIA's drivers off a GPU that may sleep or hang,
+  like a laptop's offload GPU (the dev machine's is a 3D controller with no
+  `boot_vga` and no connector), while a card that drives a screen is awake
+  and renders the desktop, and Mesa can't draw for a compositor or X server
+  on NVIDIA: pinned there, the window could draw in software, or fail GL and
+  draw with Cairo, on X11 especially. Unpinned, glvnd tries NVIDIA's EGL
+  first, which takes a display on NVIDIA and should decline another (reverse
+  PRIME, a monitor on an offload GPU's port; not checked on hardware), then
+  Mesa's, and the Vulkan loader loads every driver. `GDK_DISABLE=vulkan` and
+  the VA choice (`LIBVA_DRIVER_NAME`, never NVIDIA automatically) stay as
+  they are. Only attributes the kernel keeps are read
+  (`cardN/device/vendor`, `cardN/device/boot_vga` and the connectors'
+  `status`, which holds the last probe's result and is read without
+  probing), never a device. A status of `disconnected` or `unknown`, a
+  missing file or attributes that can't be read tell nothing, and the pins
+  hold. An X server that renders on NVIDIA through the iGPU's outputs (PRIME
+  output) shows nothing in sysfs: the window there keeps Mesa's EGL and
+  draws in software, and its renderer line warns (below).
   Inside an AppImage a `VK_ICD_FILENAMES` of the user's next to sharun's
   `VK_DRIVER_FILES` (below) goes into `VK_DRIVER_FILES` too, noted: the
   Vulkan loader reads that one instead when both are set, so the user's
@@ -2181,10 +2209,14 @@ its size, mtime, inode or change time changed (`ConfigFile`), and
   Mesa loads; Vulkan follows the rule above, in every process but a probe
   child: sharun sets its list again when Qrec starts one from the bundle,
   and the child exits before the rule runs, but the bundle holds no
-  GStreamer Vulkan plugin to load there (below). Values pointing elsewhere
-  are the user's and stay. With no render node this process may open
-  (`gpu::node_access`: access(2) for reading and writing, which opens no
-  device, NVIDIA's included; a container without `/dev/dri`, a VM without
+  GStreamer Vulkan plugin to load there (below). While an NVIDIA card drives
+  a screen, Qrec sets neither, as natively, and sharun's lists stay: the
+  host's NVIDIA EGL first, then the bundled Mesa, and the bundled Vulkan
+  drivers with the host's NVIDIA one (sharun loads NVIDIA's libraries next
+  to the bundled glibc; not checked on such a machine). Values pointing
+  elsewhere are the user's and stay. With no render node this process may
+  open (`gpu::node_access`: access(2) for reading and writing, which opens
+  no device, NVIDIA's included; a container without `/dev/dri`, a VM without
   3D), the window gets `GDK_DISABLE=gl,vulkan` and GTK draws with Cairo: the
   AppImage's Mesa has no llvmpipe, and GL on its softpipe is slow. A user's
   `GDK_DISABLE` or `GSK_RENDERER` still wins. `main()` decides all this
@@ -2205,11 +2237,11 @@ its size, mtime, inode or change time changed (`ConfigFile`), and
   has no strings. When they say llvmpipe or softpipe through EGL while Qrec
   pinned EGL to Mesa beside an NVIDIA GPU (`GpuReport::egl_pin`, and an
   NVIDIA node in the startup report), a warning follows: NVIDIA may be
-  rendering the desktop (an X11 session with PRIME output, for example),
-  and the way out is the user's own `__EGL_VENDOR_LIBRARY_FILENAMES`
-  (NVIDIA's `10_nvidia.json`), which Qrec leaves alone. The
-  missing-dependencies page's Copy report adds the line and its warning
-  under the session line (`DoctorReport::to_text_with`, a
+  rendering the desktop in a way sysfs doesn't show (an X11 session with
+  PRIME output, for example), and the way out is the user's own
+  `__EGL_VENDOR_LIBRARY_FILENAMES` (NVIDIA's `10_nvidia.json`), which Qrec
+  leaves alone. The missing-dependencies page's Copy report adds the line
+  and its warning under the session line (`DoctorReport::to_text_with`, a
   `WindowRenderer`); `qrec doctor` has no window, and its JSON no field for
   it.
 - In the same step (`gpu::plan_gst_env`): `GST_REGISTRY_1_0` becomes

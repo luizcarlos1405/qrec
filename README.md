@@ -384,11 +384,16 @@ fail with a missing GStreamer element.
 
 The window's log says how it draws once it is up (`renderer: GL (EGL,
 OpenGL 4.6): <GPU>; <vendor>; <version>`, or `Cairo (<why>)`), and so does
-Copy report on the missing-dependencies page. Next to an NVIDIA GPU, Qrec
-points the window's EGL at Mesa, the Intel or AMD GPU's driver. If NVIDIA
-renders your desktop (X11 with PRIME output, for example), Mesa can only
-draw in software there: the log and Copy report then warn that the window
-draws in software (llvmpipe or softpipe). Start Qrec with
+Copy report on the missing-dependencies page. Next to an NVIDIA GPU that
+drives no screen, such as a laptop's offload GPU, Qrec keeps the window's
+EGL and every Qrec process's Vulkan on the Intel or AMD GPU's drivers.
+When a screen is plugged into the NVIDIA GPU, or it is the GPU the
+computer boots on, Qrec doesn't, so EGL and Vulkan can use NVIDIA's
+drivers, and the log says so ("NVIDIA drives a screen"). Qrec tells this
+from sysfs alone, which doesn't show an X11 session with PRIME output
+(NVIDIA renders the desktop shown on the Intel or AMD GPU's screens): Mesa
+can only draw in software there, and the log and Copy report warn that the
+window draws in software (llvmpipe or softpipe). Start Qrec with
 `__EGL_VENDOR_LIBRARY_FILENAMES` set to NVIDIA's EGL vendor file
 (`10_nvidia.json`, in glvnd's `egl_vendor.d` folder): Qrec leaves a value
 you set alone.

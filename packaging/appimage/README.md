@@ -216,10 +216,14 @@ What `build.sh` adds (`tune_appdir`):
   `__EGL_VENDOR_LIBRARY_FILENAMES` and `VK_DRIVER_FILES` that sharun points
   into `$APPDIR`: with an Intel or AMD render node, EGL loads the bundled Mesa
   only, never NVIDIA's driver or the host's Mesa (NixOS's
-  `/run/opengl-driver`); with NVIDIA alone, sharun's default puts the host's
-  NVIDIA driver first; without a render node it may open, the window draws
-  with Cairo (`GDK_DISABLE=gl,vulkan`). Values pointing elsewhere are the
-  user's and stay. The window's log says what it set ("gpu: …").
+  `/run/opengl-driver`), unless an NVIDIA card drives a screen (one of its
+  connectors is connected, or it is the boot VGA device): then Qrec replaces
+  neither, as natively, and sharun's lists stay, the host's NVIDIA EGL first,
+  then the bundled Mesa, and the bundled Vulkan drivers with the host's
+  NVIDIA one; with NVIDIA alone, sharun's default puts the host's NVIDIA
+  driver first; without a render node it may open, the window draws with
+  Cairo (`GDK_DISABLE=gl,vulkan`). Values pointing elsewhere are the user's
+  and stay. The window's log says what it set and why ("gpu: …").
 - The AppStream metadata, `share/metainfo/com.rsensato.qrec.metainfo.xml`,
   and the desktop entry it launches, a link to the root's in
   `share/applications`, with `usr/share/metainfo` and `usr/share/applications`
@@ -240,13 +244,16 @@ What `build.sh` adds (`tune_appdir`):
   with the host's NVIDIA EGL (sharun loads it next to the bundled glibc;
   untested here); recordings use x264 on the CPU, since NVIDIA has no VA-API
   encoder and Qrec never probes an NVIDIA node. With an Intel or AMD GPU next
-  to it, Qrec uses that one, as natively.
+  to it, Qrec records with that one, as natively; the window draws on it too
+  while NVIDIA drives no screen, and while NVIDIA does, glvnd tries the
+  host's NVIDIA EGL first (untested here).
 - **No llvmpipe.** The debloated Mesa has no LLVM. Without a render node Qrec
   may open (a VM without 3D, a container), the window draws with GTK's Cairo
   renderer instead, as Qrec's pixman GUI suites do. Where Mesa has a node but
   can't draw on it, GL runs on softpipe, much slower than with a
-  distribution's Mesa: NVIDIA-driven screens with the iGPU on, or an X server
-  without DRI3 (Xvfb, a VNC server).
+  distribution's Mesa: an X server that renders on NVIDIA through the iGPU's
+  outputs (PRIME output, which sysfs doesn't show), or an X server without
+  DRI3 (Xvfb, a VNC server).
 - **AMD** gets radeonsi built without LLVM (ACO compiles its shaders) and
   without Mesa's check for newer amdgpu kernels; not tried on AMD hardware.
 - **ffmpeg has no libopenh264**: Arch builds it without. MP4 exports use

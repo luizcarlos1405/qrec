@@ -256,7 +256,8 @@ tune_appdir() {
 	# $APPDIR, takes its manifests first, and replaces the EGL and Vulkan
 	# variables sharun points into it (NVIDIA's vendor first when its kernel
 	# module is loaded): with an Intel or AMD GPU, EGL loads the bundled Mesa
-	# only. Without a render node to open, the window draws with Cairo.
+	# only, unless an NVIDIA card drives a screen, where sharun's lists stay.
+	# Without a render node to open, the window draws with Cairo.
 	# The AppStream metadata, under the app ID, where AppImage tools and
 	# catalogs look (usr/share/metainfo, as an extracted AppImage has it),
 	# with the desktop entry it names as its launchable next to it

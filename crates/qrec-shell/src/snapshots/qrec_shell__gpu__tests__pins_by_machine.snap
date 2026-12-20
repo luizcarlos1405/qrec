@@ -1,0 +1,146 @@
+---
+source: crates/qrec-shell/src/gpu.rs
+expression: out
+---
+=== this dev box: Intel laptop, NVIDIA offload GPU
+card0 = renderD129 (0000:01:00.0): NVIDIA, boot_vga -, connected: -
+card1 = renderD128 (0000:00:02.0): Intel, boot_vga 1, connected: eDP-1
+window:
+  set LIBVA_DRIVER_NAME=iHD
+  set __EGL_VENDOR_LIBRARY_FILENAMES=/usr/share/glvnd/egl_vendor.d/50_mesa.json
+  set VK_DRIVER_FILES=/usr/share/vulkan/icd.d/intel_icd.x86_64.json
+  set VK_ICD_FILENAMES=/usr/share/vulkan/icd.d/intel_icd.x86_64.json
+  set GDK_DISABLE=vulkan
+CLI:
+  set LIBVA_DRIVER_NAME=iHD
+  set VK_DRIVER_FILES=/usr/share/vulkan/icd.d/intel_icd.x86_64.json
+  set VK_ICD_FILENAMES=/usr/share/vulkan/icd.d/intel_icd.x86_64.json
+
+=== PRIME offload laptop: AMD iGPU, NVIDIA GPU
+card0 = renderD129 (0000:01:00.0): NVIDIA, boot_vga 0, connected: -
+card1 = renderD128 (0000:05:00.0): AMD, boot_vga 1, connected: eDP-1
+window:
+  set LIBVA_DRIVER_NAME=radeonsi
+  set __EGL_VENDOR_LIBRARY_FILENAMES=/usr/share/glvnd/egl_vendor.d/50_mesa.json
+  set VK_DRIVER_FILES=/usr/share/vulkan/icd.d/radeon_icd.x86_64.json
+  set VK_ICD_FILENAMES=/usr/share/vulkan/icd.d/radeon_icd.x86_64.json
+  set GDK_DISABLE=vulkan
+CLI:
+  set LIBVA_DRIVER_NAME=radeonsi
+  set VK_DRIVER_FILES=/usr/share/vulkan/icd.d/radeon_icd.x86_64.json
+  set VK_ICD_FILENAMES=/usr/share/vulkan/icd.d/radeon_icd.x86_64.json
+
+=== reverse PRIME: that laptop with a monitor on NVIDIA's HDMI port
+card0 = renderD129 (0000:01:00.0): NVIDIA, boot_vga 0, connected: HDMI-A-1
+card1 = renderD128 (0000:05:00.0): AMD, boot_vga 1, connected: eDP-1
+window:
+  set LIBVA_DRIVER_NAME=radeonsi
+  set GDK_DISABLE=vulkan
+  NVIDIA drives a screen (card0: HDMI-A-1 connected): EGL and Vulkan aren't pinned away from it
+CLI:
+  set LIBVA_DRIVER_NAME=radeonsi
+  NVIDIA drives a screen (card0: HDMI-A-1 connected): Vulkan isn't pinned away from it
+
+=== NVIDIA connector of unknown status (a laptop)
+card0 = renderD129 (0000:01:00.0): NVIDIA, boot_vga 0, connected: -
+card1 = renderD128 (0000:05:00.0): AMD, boot_vga 1, connected: eDP-1
+window:
+  set LIBVA_DRIVER_NAME=radeonsi
+  set __EGL_VENDOR_LIBRARY_FILENAMES=/usr/share/glvnd/egl_vendor.d/50_mesa.json
+  set VK_DRIVER_FILES=/usr/share/vulkan/icd.d/radeon_icd.x86_64.json
+  set VK_ICD_FILENAMES=/usr/share/vulkan/icd.d/radeon_icd.x86_64.json
+  set GDK_DISABLE=vulkan
+CLI:
+  set LIBVA_DRIVER_NAME=radeonsi
+  set VK_DRIVER_FILES=/usr/share/vulkan/icd.d/radeon_icd.x86_64.json
+  set VK_ICD_FILENAMES=/usr/share/vulkan/icd.d/radeon_icd.x86_64.json
+
+=== NVIDIA-primary desktop, the Intel iGPU on for VA-API
+card0 = renderD128 (0000:01:00.0): NVIDIA, boot_vga 1, connected: DP-1
+card1 = renderD129 (0000:00:02.0): Intel, boot_vga 0, connected: -
+window:
+  set LIBVA_DRIVER_NAME=iHD
+  set GDK_DISABLE=vulkan
+  NVIDIA drives a screen (card0: DP-1 connected): EGL and Vulkan aren't pinned away from it
+CLI:
+  set LIBVA_DRIVER_NAME=iHD
+  NVIDIA drives a screen (card0: DP-1 connected): Vulkan isn't pinned away from it
+
+=== that desktop, nvidia-drm without modesetting (X11): no connector listed
+card0 = renderD128 (0000:01:00.0): NVIDIA, boot_vga 1, connected: -
+card1 = renderD129 (0000:00:02.0): Intel, boot_vga 0, connected: -
+window:
+  set LIBVA_DRIVER_NAME=iHD
+  set GDK_DISABLE=vulkan
+  NVIDIA drives a screen (card0 is the boot VGA device): EGL and Vulkan aren't pinned away from it
+CLI:
+  set LIBVA_DRIVER_NAME=iHD
+  NVIDIA drives a screen (card0 is the boot VGA device): Vulkan isn't pinned away from it
+
+=== that desktop, boot_vga and the connectors unreadable (an LSM)
+card0 = renderD128 (0000:01:00.0): NVIDIA, boot_vga -, connected: -
+card1 = renderD129 (0000:00:02.0): Intel, boot_vga -, connected: -
+window:
+  set LIBVA_DRIVER_NAME=iHD
+  set __EGL_VENDOR_LIBRARY_FILENAMES=/usr/share/glvnd/egl_vendor.d/50_mesa.json
+  set VK_DRIVER_FILES=/usr/share/vulkan/icd.d/intel_icd.x86_64.json
+  set VK_ICD_FILENAMES=/usr/share/vulkan/icd.d/intel_icd.x86_64.json
+  set GDK_DISABLE=vulkan
+CLI:
+  set LIBVA_DRIVER_NAME=iHD
+  set VK_DRIVER_FILES=/usr/share/vulkan/icd.d/intel_icd.x86_64.json
+  set VK_ICD_FILENAMES=/usr/share/vulkan/icd.d/intel_icd.x86_64.json
+
+=== that desktop, no /sys/class/drm (a sandbox)
+no card in sysfs
+window:
+  set GDK_DISABLE=vulkan
+  no Intel or AMD render node: VA-API stays off, LIBVA_DRIVER_NAME untouched
+CLI:
+  no Intel or AMD render node: VA-API stays off, LIBVA_DRIVER_NAME untouched
+
+=== NVIDIA alone
+card0 = renderD128 (0000:01:00.0): NVIDIA, boot_vga 1, connected: DP-1
+window:
+  set GDK_DISABLE=vulkan
+  no Intel or AMD render node: VA-API stays off, LIBVA_DRIVER_NAME untouched
+CLI:
+  no Intel or AMD render node: VA-API stays off, LIBVA_DRIVER_NAME untouched
+
+=== a VM: virtio-gpu
+card0 = renderD128 (0000:00:01.0): virtio-gpu, boot_vga 1, connected: Virtual-1
+window:
+  set GDK_DISABLE=vulkan
+  no Intel or AMD render node: VA-API stays off, LIBVA_DRIVER_NAME untouched
+CLI:
+  no Intel or AMD render node: VA-API stays off, LIBVA_DRIVER_NAME untouched
+
+=== the AppImage on this dev box
+card0 = renderD129 (0000:01:00.0): NVIDIA, boot_vga -, connected: -
+card1 = renderD128 (0000:00:02.0): Intel, boot_vga 1, connected: eDP-1
+inherits __EGL_VENDOR_LIBRARY_FILENAMES=/usr/share/glvnd/egl_vendor.d/10_nvidia.json:/tmp/.mount_Qrec1a2b3c/share/glvnd/egl_vendor.d/50_mesa.json
+inherits VK_DRIVER_FILES=/tmp/.mount_Qrec1a2b3c/share/vulkan/icd.d:/usr/share/vulkan/icd.d/nvidia_icd.json
+window:
+  set LIBVA_DRIVER_NAME=iHD
+  set __EGL_VENDOR_LIBRARY_FILENAMES=/tmp/.mount_Qrec1a2b3c/share/glvnd/egl_vendor.d/50_mesa.json (was /usr/share/glvnd/egl_vendor.d/10_nvidia.json:/tmp/.mount_Qrec1a2b3c/share/glvnd/egl_vendor.d/50_mesa.json)
+  set VK_DRIVER_FILES=/tmp/.mount_Qrec1a2b3c/share/vulkan/icd.d/intel_icd.json (was /tmp/.mount_Qrec1a2b3c/share/vulkan/icd.d:/usr/share/vulkan/icd.d/nvidia_icd.json)
+  set VK_ICD_FILENAMES=/tmp/.mount_Qrec1a2b3c/share/vulkan/icd.d/intel_icd.json
+  set GDK_DISABLE=vulkan
+  __EGL_VENDOR_LIBRARY_FILENAMES came with the AppImage, not from the user: Qrec pins the bundled Mesa
+CLI:
+  set LIBVA_DRIVER_NAME=iHD
+  set VK_DRIVER_FILES=/tmp/.mount_Qrec1a2b3c/share/vulkan/icd.d/intel_icd.json (was /tmp/.mount_Qrec1a2b3c/share/vulkan/icd.d:/usr/share/vulkan/icd.d/nvidia_icd.json)
+  set VK_ICD_FILENAMES=/tmp/.mount_Qrec1a2b3c/share/vulkan/icd.d/intel_icd.json
+
+=== the AppImage on the NVIDIA-primary desktop
+card0 = renderD128 (0000:01:00.0): NVIDIA, boot_vga 1, connected: DP-1
+card1 = renderD129 (0000:00:02.0): Intel, boot_vga 0, connected: -
+inherits __EGL_VENDOR_LIBRARY_FILENAMES=/usr/share/glvnd/egl_vendor.d/10_nvidia.json:/tmp/.mount_Qrec1a2b3c/share/glvnd/egl_vendor.d/50_mesa.json
+inherits VK_DRIVER_FILES=/tmp/.mount_Qrec1a2b3c/share/vulkan/icd.d:/usr/share/vulkan/icd.d/nvidia_icd.json
+window:
+  set LIBVA_DRIVER_NAME=iHD
+  set GDK_DISABLE=vulkan
+  NVIDIA drives a screen (card0: DP-1 connected): EGL and Vulkan aren't pinned away from it
+CLI:
+  set LIBVA_DRIVER_NAME=iHD
+  NVIDIA drives a screen (card0: DP-1 connected): Vulkan isn't pinned away from it

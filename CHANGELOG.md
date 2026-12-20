@@ -25,6 +25,17 @@
 - The Nix package now also ignores a session's `GST_PLUGIN_PATH`, as it
   did `GST_PLUGIN_PATH_1_0` and as the AppImage does: GStreamer scans the
   package's own plugins only.
+- On a computer with an NVIDIA GPU next to an Intel or AMD one, Qrec keeps
+  EGL and Vulkan off NVIDIA's drivers only while the NVIDIA GPU drives no
+  screen, as a laptop's offload GPU, which may sleep. When a screen is
+  plugged into the NVIDIA GPU, or it is the GPU the computer boots on,
+  Qrec now leaves both to the system, NVIDIA's drivers included. Until
+  now the window's EGL stayed on Mesa there, which can't draw for a
+  desktop that NVIDIA renders, so the window could draw in software or
+  fail to use GL, on X11 especially. In the AppImage, the host's NVIDIA EGL
+  is then tried first. Recording still uses the Intel or AMD GPU's VA-API.
+  Qrec reads the screens from sysfs, without opening the GPU, and the log
+  and `qrec doctor` say when NVIDIA drives one.
 
 ### Fixed
 
@@ -40,9 +51,9 @@
   value in `VK_DRIVER_FILES` too.
 - On a computer with an NVIDIA GPU next to the Intel or AMD one Qrec
   records with, only the window kept Vulkan on the Intel or AMD GPU's
-  driver. Every Qrec process does now, so the command line, `qrec doctor`
-  and the headless recording host don't let Vulkan load NVIDIA's driver
-  either.
+  driver. Every Qrec process does now, while the NVIDIA GPU drives no
+  screen (above), so the command line, `qrec doctor` and the headless
+  recording host don't let Vulkan load NVIDIA's driver either.
 - Where GStreamer comes from the distribution's packages (Qrec built from
   source on Arch, Debian or Ubuntu, for example), GStreamer loaded its
   GPU-probing plugins (nvcodec, qsv, msdk, hip, vaapi and vulkan) while it

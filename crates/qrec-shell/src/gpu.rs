@@ -24,13 +24,22 @@
 //!    GUI `__EGL_VENDOR_LIBRARY_FILENAMES` at Mesa, unless the user set
 //!    them; an inherited pin that already names that driver stays, noted;
 //!    inside an AppImage EGL goes to the bundled Mesa whenever the chosen
-//!    node is Intel's or AMD's,
-//! 4. for the GUI, sets `GDK_DISABLE=vulkan`, so GTK renders with GSK GL
-//!    (GUI H-3), unless the user set `GDK_DISABLE` or `GSK_RENDERER`: Mesa's
-//!    Vulkan loader opens every render node, NVIDIA's included, while it
-//!    enumerates devices, even with the driver pinned. Inside an AppImage
-//!    with no render node it may open, `GDK_DISABLE=gl,vulkan`: GTK draws
-//!    with Cairo, since the bundled Mesa has no llvmpipe,
+//!    node is Intel's or AMD's. Both pins hold only while no NVIDIA card
+//!    drives a screen ([`nvidia_display`]: one of its connectors reads
+//!    `connected`, or it is the boot VGA device; sysfs attributes alone,
+//!    [`drm_cards`], no device opened). While one does, no process pins EGL
+//!    or Vulkan away from NVIDIA (noted): the pins keep NVIDIA's drivers off
+//!    a GPU that may sleep or hang, like a laptop's offload GPU, while a
+//!    card that drives a screen is awake and renders the desktop, which
+//!    Mesa can't draw for. A status of `unknown`, or sysfs that can't be
+//!    read, tells nothing, and the pins hold,
+//! 4. for the GUI, sets `GDK_DISABLE=vulkan`, whichever GPU drives the
+//!    screens, so GTK renders with GSK GL (GUI H-3), unless the user set
+//!    `GDK_DISABLE` or `GSK_RENDERER`: Mesa's Vulkan loader opens every
+//!    render node, NVIDIA's included, while it enumerates devices, even
+//!    with the driver pinned. Inside an AppImage with no render node it may
+//!    open, `GDK_DISABLE=gl,vulkan`: GTK draws with Cairo, since the bundled
+//!    Mesa has no llvmpipe,
 //! 5. keeps GStreamer's registry in Qrec's cache ([`plan_gst_env`]) and the
 //!    GPU probers (nvcodec, qsv, msdk, hip, vaapi, vulkan) out of its plugin
 //!    scan: each plugin folder that holds one is replaced in the plugin
@@ -43,11 +52,12 @@
 //! Vulkan one in every start, a child Qrec starts included (the bundled
 //! drivers, NVIDIA's host one added), and the EGL one, NVIDIA's vendor
 //! first, when NVIDIA's kernel module is loaded. Qrec's rule then applies as
-//! if they were unset, but for one case: the Vulkan loader reads
-//! `VK_DRIVER_FILES` instead of `VK_ICD_FILENAMES` when both are set, so
-//! next to a `VK_ICD_FILENAMES` the user set, sharun's list gets the user's
-//! value. A probe child exits before the rule runs, so inside an AppImage
-//! its Vulkan list is sharun's again.
+//! if they were unset (so while an NVIDIA card drives a screen sharun's
+//! lists stay, NVIDIA's EGL first), but for one case: the Vulkan loader
+//! reads `VK_DRIVER_FILES` instead of `VK_ICD_FILENAMES` when both are set,
+//! so next to a `VK_ICD_FILENAMES` the user set, sharun's list gets the
+//! user's value. A probe child exits before the rule runs, so inside an
+//! AppImage its Vulkan list is sharun's again.
 //!
 //! The decision is pure ([`plan_gpu_env`]); applying it uses
 //! `std::env::set_var`, which is only sound while the process has a single
@@ -469,6 +479,107 @@ pub fn render_nodes() -> Vec<RenderNode> {
     scan_render_nodes(Path::new("/sys/class/drm"), Path::new("/dev/dri"))
 }
 
+/// A DRM card listed in `/sys/class/drm` (`card1`), with what tells whether
+/// it drives a screen ([`nvidia_display`]).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DrmCard {
+    /// `card1`.
+    pub name: String,
+    /// The PCI vendor id of its device (the PCI device its render node
+    /// shares); `None` when unreadable or not on PCI.
+    pub vendor: Option<u16>,
+    /// `device/boot_vga`: whether it is the firmware's display device, the
+    /// one the computer booted on. Only VGA-class PCI devices have the file
+    /// (a laptop's NVIDIA 3D controller doesn't): `None` without it, or
+    /// when it can't be read.
+    pub boot_vga: Option<bool>,
+    /// Its connectors whose `status` reads `connected` (`eDP-1`), sorted.
+    pub connected: Vec<String>,
+}
+
+/// The DRM cards listed in `sys_class_drm` (`/sys/class/drm`), sorted by
+/// card number. Reads `cardN/device/vendor`, `cardN/device/boot_vga` and
+/// each `cardN-<connector>/status`, attributes the kernel keeps: a
+/// connector's status is what its last probe found, read without probing
+/// again. Never opens or wakes a device.
+pub fn scan_cards(sys_class_drm: &Path) -> Vec<DrmCard> {
+    let Ok(entries) = fs::read_dir(sys_class_drm) else {
+        return Vec::new();
+    };
+    let names: Vec<String> = entries
+        .filter_map(Result::ok)
+        .filter_map(|entry| entry.file_name().into_string().ok())
+        .collect();
+    let mut cards: Vec<(u32, DrmCard)> = names
+        .iter()
+        .filter_map(|name| {
+            // `card1`, not its connector `card1-eDP-1`.
+            let number: u32 = name.strip_prefix("card")?.parse().ok()?;
+            let device = sys_class_drm.join(name).join("device");
+            let read = |file: &str| fs::read_to_string(device.join(file)).ok();
+            let boot_vga = read("boot_vga").and_then(|text| match text.trim() {
+                "1" => Some(true),
+                "0" => Some(false),
+                _ => None,
+            });
+            // `card1-` keeps `card10-DP-1` out of `card1`'s connectors.
+            let prefix = format!("{name}-");
+            let mut connected: Vec<String> = names
+                .iter()
+                .filter_map(|entry| {
+                    let connector = entry.strip_prefix(&prefix)?;
+                    let status =
+                        fs::read_to_string(sys_class_drm.join(entry).join("status")).ok()?;
+                    (status.trim() == "connected").then(|| connector.to_owned())
+                })
+                .collect();
+            connected.sort();
+            Some((
+                number,
+                DrmCard {
+                    name: name.clone(),
+                    vendor: read("vendor").and_then(|text| parse_hex_u16(text.trim())),
+                    boot_vga,
+                    connected,
+                },
+            ))
+        })
+        .collect();
+    cards.sort_by_key(|(number, _)| *number);
+    cards.into_iter().map(|(_, card)| card).collect()
+}
+
+/// The machine's DRM cards (`/sys/class/drm/card*`).
+pub fn drm_cards() -> Vec<DrmCard> {
+    scan_cards(Path::new("/sys/class/drm"))
+}
+
+/// Why an NVIDIA card drives a screen, if one does: one of its connectors
+/// is connected ("card0: DP-1 connected"), or it is the boot VGA device
+/// ("card0 is the boot VGA device"), since nvidia-drm without modesetting
+/// lists no connectors while NVIDIA's X driver drives the screens, and a
+/// desktop's compositor or X server renders on its boot GPU. `None` when
+/// none does or sysfs doesn't tell (a status of `unknown`, attributes that
+/// can't be read): then Qrec keeps its pins away from NVIDIA (A§8.10).
+pub fn nvidia_display(cards: &[DrmCard]) -> Option<String> {
+    cards
+        .iter()
+        .filter(|card| card.vendor == Some(VENDOR_NVIDIA))
+        .find_map(|card| {
+            if !card.connected.is_empty() {
+                Some(format!(
+                    "{}: {} connected",
+                    card.name,
+                    card.connected.join(", ")
+                ))
+            } else if card.boot_vga == Some(true) {
+                Some(format!("{} is the boot VGA device", card.name))
+            } else {
+                None
+            }
+        })
+}
+
 /// Whether this process may open a render node's device file.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct NodeAccess {
@@ -619,6 +730,9 @@ pub struct GpuEnvInputs<'a> {
     pub appdir: Option<&'a str>,
     /// Whether this process may open each of `nodes` ([`node_access`]).
     pub access: &'a [NodeAccess],
+    /// The DRM cards ([`drm_cards`]): while an NVIDIA card drives a screen
+    /// ([`nvidia_display`]), nothing is pinned away from NVIDIA.
+    pub cards: &'a [DrmCard],
 }
 
 /// The GUI's `GDK_DISABLE`: Vulkan off (GSK GL), and GL too (Cairo).
@@ -690,6 +804,14 @@ pub fn plan_gpu_env(inputs: &GpuEnvInputs<'_>) -> GpuEnvPlan {
     let intel_or_amd = matches!(chosen_vendor, Some(VENDOR_INTEL | VENDOR_AMD));
     // EGL is the window's: the CLI and the hosts draw nothing.
     let on_intel_or_amd = inputs.for_gui && intel_or_amd;
+    // The pins below keep NVIDIA's drivers off a GPU that may sleep or hang
+    // (a laptop's offload GPU). A card that drives a screen is awake and
+    // renders the desktop, which Mesa can't draw for: while one does, no
+    // process pins EGL or Vulkan away from NVIDIA. Only sysfs tells, and
+    // no evidence (unreadable, a status of `unknown`) keeps the pins.
+    let nvidia_screen = nvidia_display(inputs.cards);
+    // What isn't pinned for that reason, said once below.
+    let mut not_pinned: Vec<&str> = Vec::new();
     // EGL away from NVIDIA's driver; inside an AppImage always to the
     // bundled Mesa, so neither NVIDIA's EGL nor the host's Mesa (NixOS's
     // /run/opengl-driver) loads among the bundled libraries.
@@ -698,6 +820,11 @@ pub fn plan_gpu_env(inputs: &GpuEnvInputs<'_>) -> GpuEnvPlan {
         if users(EGL_VENDOR_FILES).is_some() {
             plan.notes
                 .push(format!("{EGL_VENDOR_FILES} is set by the user; left alone"));
+        } else if nvidia_screen.is_some() {
+            // glvnd tries NVIDIA's EGL first, which takes a display on
+            // NVIDIA, then Mesa's. Inside an AppImage sharun's list stays:
+            // the host's NVIDIA EGL first, then the bundled Mesa.
+            not_pinned.push("EGL");
         } else if let Some(file) = &inputs.mesa_egl_vendor {
             if previous.is_some() {
                 plan.notes.push(format!(
@@ -719,9 +846,10 @@ pub fn plan_gpu_env(inputs: &GpuEnvInputs<'_>) -> GpuEnvPlan {
     // CLI, the headless host; the probe children inherit it, outside an
     // AppImage): one driver list wherever Vulkan loads. A pin that already
     // names the chosen driver (the CLI's, which the headless host it starts
-    // inherits) stays, noted as such rather than as the user's. GStreamer's
-    // Vulkan plugin, whose registry entry notes these variables, is out of
-    // the plugin scan (gst_plugins).
+    // inherits) stays, noted as such rather than as the user's, and so do
+    // the user's values, NVIDIA driving a screen or not. GStreamer's Vulkan
+    // plugin, whose registry entry notes these variables, is out of the
+    // plugin scan (gst_plugins).
     if intel_or_amd && nvidia_present {
         let pinned = inputs.vulkan_icd.as_deref().filter(|file| {
             [VK_DRIVER_FILES, VK_ICD_FILENAMES]
@@ -758,6 +886,10 @@ pub fn plan_gpu_env(inputs: &GpuEnvInputs<'_>) -> GpuEnvPlan {
             (None, None, Some(_)) => plan
                 .notes
                 .push(format!("{VK_ICD_FILENAMES} is set by the user; left alone")),
+            // The loader's own list, NVIDIA's driver included (inside an
+            // AppImage sharun's: the bundled drivers and the host's NVIDIA
+            // one).
+            (None, None, None) if nvidia_screen.is_some() => not_pinned.push("Vulkan"),
             (None, None, None) => match &inputs.vulkan_icd {
                 Some(file) => {
                     for key in [VK_DRIVER_FILES, VK_ICD_FILENAMES] {
@@ -775,6 +907,19 @@ pub fn plan_gpu_env(inputs: &GpuEnvInputs<'_>) -> GpuEnvPlan {
                 ),
             },
         }
+    }
+    if let Some(why) = &nvidia_screen
+        && !not_pinned.is_empty()
+    {
+        let verb = if not_pinned.len() == 1 {
+            "isn't"
+        } else {
+            "aren't"
+        };
+        plan.notes.push(format!(
+            "NVIDIA drives a screen ({why}): {} {verb} pinned away from it",
+            not_pinned.join(" and ")
+        ));
     }
 
     // GUI H-3: GSK GL, never Vulkan (which opens every render node while it
@@ -1394,6 +1539,9 @@ pub unsafe fn current_gl_strings() -> Option<GlStrings> {
 /// is changed and the report says so (`applied: false`).
 pub fn prepare_gpu_env(inputs: &GpuInputs) -> GpuReport {
     let nodes = render_nodes();
+    // Whether NVIDIA drives a screen: read in every process, since it
+    // decides the Vulkan pin, every process's, as well as the window's EGL.
+    let cards = drm_cards();
     let choice = effective_va_device(
         inputs.project_device.as_deref(),
         inputs.config_device.as_deref(),
@@ -1421,6 +1569,7 @@ pub fn prepare_gpu_env(inputs: &GpuInputs) -> GpuReport {
         va_driver,
         appdir,
         access: &access,
+        cards: &cards,
     });
     let gst = plan_gst_env(&env);
     let mut changes = plan.changes;
@@ -1916,6 +2065,120 @@ mod tests {
         fs::create_dir_all(dir.join("renderDx")).unwrap();
     }
 
+    /// A GPU in a fake sysfs ([`fake_drm`]).
+    #[derive(Clone, Copy)]
+    struct Gpu {
+        /// Its PCI device under `/sys/devices` (`pci0000:00/0000:00:02.0`).
+        pci: &'static str,
+        /// Its `vendor`, `device` and `class` (`?`: can't be read).
+        ids: [&'static str; 3],
+        /// `boot_vga`: `1`, `0`, `-` (no file: not a VGA-class device) or
+        /// `?` (there, but it can't be read).
+        boot_vga: &'static str,
+        /// Its kernel driver.
+        driver: &'static str,
+        /// Its `cardN` and `renderDN` numbers.
+        card: u32,
+        render: u32,
+        /// Its connectors with their `status` (`?`: can't be read).
+        connectors: &'static [(&'static str, &'static str)],
+    }
+
+    /// This dev box (2026-12-19): NVIDIA's offload GPU, a 3D controller
+    /// (no `boot_vga`) with no connector, and the Intel iGPU it boots on,
+    /// with the laptop's screen (eDP-1) connected.
+    const DEV_BOX: [Gpu; 2] = [
+        Gpu {
+            pci: "pci0000:00/0000:00:01.0/0000:01:00.0",
+            ids: ["0x10de", "0x2db8", "0x030200"],
+            boot_vga: "-",
+            driver: "nvidia",
+            card: 0,
+            render: 129,
+            connectors: &[],
+        },
+        Gpu {
+            pci: "pci0000:00/0000:00:02.0",
+            ids: ["0x8086", "0x7d51", "0x030000"],
+            boot_vga: "1",
+            driver: "i915",
+            card: 1,
+            render: 128,
+            connectors: &[
+                ("DP-1", "disconnected"),
+                ("DP-2", "disconnected"),
+                ("eDP-1", "connected"),
+                ("HDMI-A-1", "disconnected"),
+            ],
+        },
+    ];
+
+    /// Writes `gpus` into a fake sysfs under `root`, laid out as the kernel
+    /// does, and returns its `class/drm`. Each PCI device under `devices/`
+    /// holds its attributes, a `driver` link, and `drm/cardN` (its
+    /// connectors inside) and `drm/renderDN`, whose `device` links lead
+    /// back to it; `class/drm` links to the card, the render node and each
+    /// connector, next to `version`. An attribute that can't be read (`?`)
+    /// is a folder: reading it fails, even as root.
+    fn fake_drm(root: &Path, gpus: &[Gpu]) -> PathBuf {
+        use std::os::unix::fs::symlink;
+        let class = root.join("class/drm");
+        fs::create_dir_all(&class).unwrap();
+        fs::write(class.join("version"), "drm 1.1.0 20060810\n").unwrap();
+        let attribute = |path: &Path, value: &str| {
+            if value == "?" {
+                fs::create_dir_all(path).unwrap();
+            } else {
+                fs::write(path, format!("{value}\n")).unwrap();
+            }
+        };
+        for gpu in gpus {
+            let device = root.join("devices").join(gpu.pci);
+            fs::create_dir_all(&device).unwrap();
+            for (file, value) in ["vendor", "device", "class"].into_iter().zip(gpu.ids) {
+                attribute(&device.join(file), value);
+            }
+            if gpu.boot_vga != "-" {
+                attribute(&device.join("boot_vga"), gpu.boot_vga);
+            }
+            let driver = root.join("bus/pci/drivers").join(gpu.driver);
+            fs::create_dir_all(&driver).unwrap();
+            symlink(&driver, device.join("driver")).unwrap();
+            // `drm/card1/device` -> `../../../0000:00:02.0`, as in sysfs.
+            let address = Path::new(gpu.pci).file_name().unwrap();
+            let back = Path::new("../../..").join(address);
+            let in_class = |path: &str| Path::new("../../devices").join(gpu.pci).join(path);
+            let card = format!("card{}", gpu.card);
+            for name in [card.clone(), format!("renderD{}", gpu.render)] {
+                fs::create_dir_all(device.join("drm").join(&name)).unwrap();
+                symlink(&back, device.join("drm").join(&name).join("device")).unwrap();
+                symlink(in_class(&format!("drm/{name}")), class.join(&name)).unwrap();
+            }
+            for (connector, status) in gpu.connectors {
+                let name = format!("{card}-{connector}");
+                let inside = format!("drm/{card}/{name}");
+                fs::create_dir_all(device.join(&inside)).unwrap();
+                attribute(&device.join(&inside).join("status"), status);
+                symlink(in_class(&inside), class.join(&name)).unwrap();
+            }
+        }
+        class
+    }
+
+    fn drm_card(
+        name: &str,
+        vendor: Option<u16>,
+        boot_vga: Option<bool>,
+        connected: &[&str],
+    ) -> DrmCard {
+        DrmCard {
+            name: name.into(),
+            vendor,
+            boot_vga,
+            connected: connected.iter().map(|c| (*c).to_owned()).collect(),
+        }
+    }
+
     /// A libva driver directory holding these drivers' files.
     fn fake_drivers(dir: &Path, names: &[&str]) -> VaDrivers {
         let dri = dir.join("dri");
@@ -1962,6 +2225,132 @@ mod tests {
             ]
         );
         assert!(scan_render_nodes(&tmp.path().join("missing"), Path::new("/dev/dri")).is_empty());
+    }
+
+    /// The cards of a sysfs laid out as the kernel does (this dev box's):
+    /// attributes alone, by card number, the connected connectors by name.
+    /// Render nodes, `version` and connectors aren't cards, and a card's
+    /// render node is the one whose `device` link leads to the same PCI
+    /// device. What can't be read tells nothing.
+    #[test]
+    fn scans_drm_cards_without_opening_devices() {
+        let tmp = tempfile::tempdir().unwrap();
+        let class = fake_drm(tmp.path(), &DEV_BOX);
+        assert_eq!(
+            scan_cards(&class),
+            [
+                drm_card("card0", Some(VENDOR_NVIDIA), None, &[]),
+                drm_card("card1", Some(VENDOR_INTEL), Some(true), &["eDP-1"]),
+            ]
+        );
+        let nodes = scan_render_nodes(&class, Path::new("/dev/dri"));
+        let found: Vec<(&str, Option<u16>)> =
+            nodes.iter().map(|n| (n.path.as_str(), n.vendor)).collect();
+        assert_eq!(
+            found,
+            [
+                ("/dev/dri/renderD128", Some(VENDOR_INTEL)),
+                ("/dev/dri/renderD129", Some(VENDOR_NVIDIA)),
+            ]
+        );
+        let pci = |name: &str| fs::canonicalize(class.join(name).join("device")).unwrap();
+        assert_eq!(pci("card0"), pci("renderD129"));
+        assert_eq!(pci("card1"), pci("renderD128"));
+        assert!(pci("card0").ends_with("0000:01:00.0"), "{:?}", pci("card0"));
+
+        // card10's connectors aren't card1's; unreadable attributes, a
+        // status of `unknown`, `boot_vga` 0: nothing known.
+        let tmp = tempfile::tempdir().unwrap();
+        type Connectors = &'static [(&'static str, &'static str)];
+        let gpu = |pci: &'static str, card, render, boot_vga, connectors: Connectors| Gpu {
+            pci,
+            boot_vga,
+            card,
+            render,
+            connectors,
+            ..DEV_BOX[1]
+        };
+        let class = fake_drm(
+            tmp.path(),
+            &[
+                gpu(
+                    "pci0000:00/0000:03:00.0",
+                    10,
+                    138,
+                    "0",
+                    &[("DP-1", "connected"), ("Writeback-1", "unknown")],
+                ),
+                gpu(
+                    "pci0000:00/0000:00:02.0",
+                    1,
+                    128,
+                    "?",
+                    &[
+                        ("DP-1", "?"),
+                        ("HDMI-A-1", "unknown"),
+                        ("eDP-1", "connected"),
+                    ],
+                ),
+                Gpu {
+                    ids: ["?", "?", "?"],
+                    ..gpu("pci0000:00/0000:04:00.0", 2, 129, "1", &[])
+                },
+            ],
+        );
+        assert_eq!(
+            scan_cards(&class),
+            [
+                drm_card("card1", Some(VENDOR_INTEL), None, &["eDP-1"]),
+                drm_card("card2", None, Some(true), &[]),
+                drm_card("card10", Some(VENDOR_INTEL), Some(false), &["DP-1"]),
+            ]
+        );
+        assert!(scan_cards(&tmp.path().join("missing")).is_empty());
+    }
+
+    /// An NVIDIA card drives a screen when a connector of its is connected
+    /// or when it is the boot VGA device. Nothing else tells: another
+    /// vendor's screens, NVIDIA's offload GPU (no `boot_vga` file, nothing
+    /// connected), `boot_vga` 0, a card whose vendor can't be read.
+    #[test]
+    fn tells_when_nvidia_drives_a_screen() {
+        let laptop = drm_card("card1", Some(VENDOR_INTEL), Some(true), &["eDP-1"]);
+        let offload = drm_card("card0", Some(VENDOR_NVIDIA), None, &[]);
+        assert_eq!(nvidia_display(&[offload.clone(), laptop.clone()]), None);
+        assert_eq!(
+            nvidia_display(&[
+                drm_card("card0", Some(VENDOR_NVIDIA), Some(false), &[]),
+                laptop.clone()
+            ]),
+            None
+        );
+        assert_eq!(
+            nvidia_display(&[drm_card("card0", None, Some(true), &["DP-1"])]),
+            None
+        );
+        assert_eq!(nvidia_display(&[]), None);
+        assert_eq!(
+            nvidia_display(&[drm_card(
+                "card0",
+                Some(VENDOR_NVIDIA),
+                Some(true),
+                &["DP-1", "HDMI-A-1"]
+            )])
+            .as_deref(),
+            Some("card0: DP-1, HDMI-A-1 connected")
+        );
+        // nvidia-drm without modesetting lists no connector.
+        assert_eq!(
+            nvidia_display(&[drm_card("card0", Some(VENDOR_NVIDIA), Some(true), &[])]).as_deref(),
+            Some("card0 is the boot VGA device")
+        );
+        // Reverse PRIME: a monitor on the offload GPU's port; any NVIDIA
+        // card counts.
+        let monitor = drm_card("card2", Some(VENDOR_NVIDIA), None, &["HDMI-A-1"]);
+        assert_eq!(
+            nvidia_display(&[laptop, offload, monitor]).as_deref(),
+            Some("card2: HDMI-A-1 connected")
+        );
     }
 
     /// The machines of issue #9 by their sysfs and libva driver files: the
@@ -2318,10 +2707,21 @@ mod tests {
         for_gui: bool,
         vars: &[(&str, &str)],
     ) -> GpuEnvPlan {
+        plan_on(choice, nodes, &[], for_gui, vars)
+    }
+
+    /// [`plan_with`] on a machine whose DRM cards are `cards`.
+    fn plan_on(
+        choice: Option<&VaChoice>,
+        nodes: &[RenderNode],
+        cards: &[DrmCard],
+        for_gui: bool,
+        vars: &[(&str, &str)],
+    ) -> GpuEnvPlan {
         let driver = choice
             .and_then(|c| node_for(&c.device, nodes))
             .and_then(|n| libva_driver_for(n.vendor?, n.device_id, &VaDrivers::default()));
-        plan_inputs(choice, nodes, for_gui, driver, vars)
+        plan_inputs(choice, nodes, cards, for_gui, driver, vars)
     }
 
     /// The CLI's plan with `driver` for the chosen node.
@@ -2331,12 +2731,13 @@ mod tests {
         driver: Option<&str>,
         vars: &[(&str, &str)],
     ) -> GpuEnvPlan {
-        plan_inputs(choice, nodes, false, driver, vars)
+        plan_inputs(choice, nodes, &[], false, driver, vars)
     }
 
     fn plan_inputs(
         choice: Option<&VaChoice>,
         nodes: &[RenderNode],
+        cards: &[DrmCard],
         for_gui: bool,
         va_driver: Option<&str>,
         vars: &[(&str, &str)],
@@ -2358,6 +2759,7 @@ mod tests {
             va_driver,
             appdir: None,
             access: &[],
+            cards,
         })
     }
 
@@ -2618,7 +3020,9 @@ mod tests {
     /// process points Vulkan at the chosen vendor's driver: the window, and
     /// the CLI, which starts the headless host. EGL is the window's. A pin
     /// that already names that driver (the headless host inherits the
-    /// CLI's) stays, noted; the user's own values stay too.
+    /// CLI's) stays, noted; the user's own values stay too. Here sysfs says
+    /// nothing of the cards, so nothing shows NVIDIA driving a screen
+    /// ([`nothing_is_pinned_away_from_nvidia_while_it_drives_a_screen`]).
     #[test]
     fn every_process_pins_vulkan_away_from_nvidia_and_the_window_egl() {
         let nodes = [
@@ -2738,6 +3142,403 @@ mod tests {
             plan.notes,
             ["VK_DRIVER_FILES and VK_ICD_FILENAMES are set by the user; left alone"]
         );
+    }
+
+    /// While an NVIDIA card drives a screen, no process pins EGL or Vulkan
+    /// away from NVIDIA (A§8.10): the window sets `LIBVA_DRIVER_NAME` and
+    /// `GDK_DISABLE` alone, the CLI `LIBVA_DRIVER_NAME` alone, and a note
+    /// says why. The user's values stay, noted as before, and so does an
+    /// inherited pin of the chosen driver. Without that evidence (this dev
+    /// box: NVIDIA's offload GPU drives nothing) the pins hold.
+    #[test]
+    fn nothing_is_pinned_away_from_nvidia_while_it_drives_a_screen() {
+        let nodes = [
+            node(128, Some(VENDOR_NVIDIA)),
+            node(129, Some(VENDOR_INTEL)),
+        ];
+        let intel = effective_va_device(None, None, &nodes).unwrap();
+        let keys = |plan: &GpuEnvPlan| -> Vec<String> {
+            plan.changes.iter().map(|c| c.key.clone()).collect()
+        };
+        let igpu = drm_card("card1", Some(VENDOR_INTEL), Some(false), &[]);
+        let desktop = [
+            drm_card("card0", Some(VENDOR_NVIDIA), Some(true), &["DP-1"]),
+            igpu.clone(),
+        ];
+        let window = plan_on(Some(&intel), &nodes, &desktop, true, &[]);
+        assert_eq!(keys(&window), [LIBVA_DRIVER_NAME, GDK_DISABLE]);
+        assert_eq!(
+            window.notes,
+            [
+                "NVIDIA drives a screen (card0: DP-1 connected): EGL and Vulkan aren't pinned \
+                 away from it"
+            ]
+        );
+        let cli = plan_on(Some(&intel), &nodes, &desktop, false, &[]);
+        assert_eq!(keys(&cli), [LIBVA_DRIVER_NAME]);
+        assert_eq!(
+            cli.notes,
+            ["NVIDIA drives a screen (card0: DP-1 connected): Vulkan isn't pinned away from it"]
+        );
+        // The boot VGA device, with no connector listed (nvidia-drm
+        // without modesetting).
+        let kms_off = [
+            drm_card("card0", Some(VENDOR_NVIDIA), Some(true), &[]),
+            igpu,
+        ];
+        let window = plan_on(Some(&intel), &nodes, &kms_off, true, &[]);
+        assert_eq!(keys(&window), [LIBVA_DRIVER_NAME, GDK_DISABLE]);
+        assert_eq!(
+            window.notes,
+            [
+                "NVIDIA drives a screen (card0 is the boot VGA device): EGL and Vulkan aren't \
+                 pinned away from it"
+            ]
+        );
+
+        // The user's values stay, noted as before; the note says what is
+        // left for NVIDIA's screen.
+        let plan = plan_on(
+            Some(&intel),
+            &nodes,
+            &desktop,
+            true,
+            &[(EGL_VENDOR_FILES, "/mine.json")],
+        );
+        assert_eq!(keys(&plan), [LIBVA_DRIVER_NAME, GDK_DISABLE]);
+        assert_eq!(
+            plan.notes,
+            [
+                "__EGL_VENDOR_LIBRARY_FILENAMES is set by the user; left alone",
+                "NVIDIA drives a screen (card0: DP-1 connected): Vulkan isn't pinned away from it",
+            ]
+        );
+        let plan = plan_on(
+            Some(&intel),
+            &nodes,
+            &desktop,
+            false,
+            &[(VK_ICD_FILENAMES, "/vk.json")],
+        );
+        assert_eq!(keys(&plan), [LIBVA_DRIVER_NAME]);
+        assert_eq!(
+            plan.notes,
+            ["VK_ICD_FILENAMES is set by the user; left alone"]
+        );
+        // An inherited pin of the chosen driver stays, as anywhere (a
+        // parent Qrec set it before NVIDIA drove a screen).
+        let icd = "/run/opengl-driver/share/vulkan/icd.d/intel_icd.x86_64.json";
+        let pin = [(VK_DRIVER_FILES, icd), (VK_ICD_FILENAMES, icd)];
+        let plan = plan_on(Some(&intel), &nodes, &desktop, false, &pin);
+        assert_eq!(keys(&plan), [LIBVA_DRIVER_NAME]);
+        assert_eq!(
+            plan.notes,
+            [format!(
+                "VK_DRIVER_FILES and VK_ICD_FILENAMES already name the chosen GPU's Vulkan \
+                 driver ({icd})"
+            )]
+        );
+
+        // No evidence, the pins hold: this dev box (NVIDIA's offload GPU,
+        // no `boot_vga`, nothing connected), and cards sysfs didn't list.
+        let dev_box = [
+            drm_card("card0", Some(VENDOR_NVIDIA), None, &[]),
+            drm_card("card1", Some(VENDOR_INTEL), Some(true), &["eDP-1"]),
+        ];
+        for cards in [&dev_box[..], &[][..]] {
+            let window = plan_on(Some(&intel), &nodes, cards, true, &[]);
+            assert_eq!(
+                keys(&window),
+                [
+                    LIBVA_DRIVER_NAME,
+                    EGL_VENDOR_FILES,
+                    VK_DRIVER_FILES,
+                    VK_ICD_FILENAMES,
+                    GDK_DISABLE
+                ],
+                "{cards:?}"
+            );
+            assert!(window.notes.is_empty(), "{window:?}");
+            let cli = plan_on(Some(&intel), &nodes, cards, false, &[]);
+            assert_eq!(
+                keys(&cli),
+                [LIBVA_DRIVER_NAME, VK_DRIVER_FILES, VK_ICD_FILENAMES]
+            );
+        }
+        // NVIDIA chosen by the user: nothing to pin, nothing more to say.
+        let nvidia = effective_va_device(None, Some("/dev/dri/renderD128"), &nodes).unwrap();
+        let plan = plan_on(Some(&nvidia), &nodes, &desktop, false, &[]);
+        assert!(plan.changes.is_empty(), "{plan:?}");
+        assert_eq!(plan.notes.len(), 1, "{plan:?}");
+        assert!(plan.notes[0].contains("configured explicitly"), "{plan:?}");
+    }
+
+    /// A card of a fake sysfs as [`scan_cards`] and [`scan_render_nodes`]
+    /// read it, with the render node whose `device` link leads to the same
+    /// PCI device: "card1 = renderD128 (0000:00:02.0): Intel, boot_vga 1,
+    /// connected: eDP-1".
+    fn card_line(class: &Path, card: &DrmCard, nodes: &[RenderNode]) -> String {
+        let pci = |name: &str| fs::canonicalize(class.join(name).join("device")).ok();
+        let device = pci(&card.name);
+        let node = nodes
+            .iter()
+            .map(|n| n.path.rsplit('/').next().unwrap_or_default())
+            .find(|name| device.is_some() && pci(name) == device)
+            .unwrap_or("no render node");
+        let address = device
+            .as_deref()
+            .and_then(Path::file_name)
+            .map_or("?".into(), |name| name.to_string_lossy());
+        let boot_vga = match card.boot_vga {
+            Some(true) => "1",
+            Some(false) => "0",
+            None => "-",
+        };
+        let connected = if card.connected.is_empty() {
+            "-".to_owned()
+        } else {
+            card.connected.join(", ")
+        };
+        format!(
+            "{} = {node} ({address}): {}, boot_vga {boot_vga}, connected: {connected}",
+            card.name,
+            card.vendor
+                .map_or_else(|| "vendor ?".to_owned(), vendor_name)
+        )
+    }
+
+    /// The pins of each machine, from its sysfs laid out as the kernel
+    /// does: the window's and the CLI's startup report (A§8.10). While an
+    /// NVIDIA card drives a screen (a connector of its connected, or the
+    /// boot VGA device) nothing is pinned away from NVIDIA, in the AppImage
+    /// too; otherwise, and whenever sysfs doesn't tell, the pins hold.
+    /// `LIBVA_DRIVER_NAME` and `GDK_DISABLE` follow their own rules.
+    #[test]
+    fn pins_by_machine() {
+        use std::fmt::Write as _;
+        struct Machine {
+            name: &'static str,
+            gpus: &'static [Gpu],
+            /// sysfs has no `class/drm` (a sandbox hides it).
+            hidden: bool,
+            /// Runs from the AppImage, whose start (sharun) set its lists.
+            appimage: bool,
+        }
+        const fn machine(name: &'static str, gpus: &'static [Gpu]) -> Machine {
+            Machine {
+                name,
+                gpus,
+                hidden: false,
+                appimage: false,
+            }
+        }
+        const NVIDIA: Gpu = Gpu {
+            pci: "pci0000:00/0000:00:01.0/0000:01:00.0",
+            ids: ["0x10de", "0x2684", "0x030000"],
+            boot_vga: "1",
+            driver: "nvidia",
+            card: 0,
+            render: 128,
+            connectors: &[
+                ("DP-1", "connected"),
+                ("DP-2", "disconnected"),
+                ("HDMI-A-1", "disconnected"),
+            ],
+        };
+        const IGPU: Gpu = Gpu {
+            pci: "pci0000:00/0000:00:02.0",
+            ids: ["0x8086", "0xa780", "0x030000"],
+            boot_vga: "0",
+            driver: "i915",
+            card: 1,
+            render: 129,
+            connectors: &[("DP-3", "disconnected"), ("HDMI-A-2", "disconnected")],
+        };
+        // An AMD laptop's iGPU and its NVIDIA GPU (VGA class here).
+        const AMD_LAPTOP: Gpu = Gpu {
+            pci: "pci0000:00/0000:00:08.1/0000:05:00.0",
+            ids: ["0x1002", "0x1681", "0x030000"],
+            boot_vga: "1",
+            driver: "amdgpu",
+            card: 1,
+            render: 128,
+            connectors: &[("DP-1", "disconnected"), ("eDP-1", "connected")],
+        };
+        const OFFLOAD: Gpu = Gpu {
+            pci: "pci0000:00/0000:00:01.1/0000:01:00.0",
+            ids: ["0x10de", "0x28e0", "0x030000"],
+            boot_vga: "0",
+            driver: "nvidia",
+            card: 0,
+            render: 129,
+            connectors: &[("HDMI-A-1", "disconnected")],
+        };
+        let machines = [
+            machine("this dev box: Intel laptop, NVIDIA offload GPU", &DEV_BOX),
+            machine(
+                "PRIME offload laptop: AMD iGPU, NVIDIA GPU",
+                &[AMD_LAPTOP, OFFLOAD],
+            ),
+            machine(
+                "reverse PRIME: that laptop with a monitor on NVIDIA's HDMI port",
+                &[
+                    AMD_LAPTOP,
+                    Gpu {
+                        connectors: &[("HDMI-A-1", "connected")],
+                        ..OFFLOAD
+                    },
+                ],
+            ),
+            machine(
+                "NVIDIA connector of unknown status (a laptop)",
+                &[
+                    AMD_LAPTOP,
+                    Gpu {
+                        connectors: &[("HDMI-A-1", "unknown")],
+                        ..OFFLOAD
+                    },
+                ],
+            ),
+            machine(
+                "NVIDIA-primary desktop, the Intel iGPU on for VA-API",
+                &[NVIDIA, IGPU],
+            ),
+            machine(
+                "that desktop, nvidia-drm without modesetting (X11): no connector listed",
+                &[
+                    Gpu {
+                        connectors: &[],
+                        ..NVIDIA
+                    },
+                    IGPU,
+                ],
+            ),
+            machine(
+                "that desktop, boot_vga and the connectors unreadable (an LSM)",
+                &[
+                    Gpu {
+                        boot_vga: "?",
+                        connectors: &[("DP-1", "?"), ("HDMI-A-1", "?")],
+                        ..NVIDIA
+                    },
+                    Gpu {
+                        boot_vga: "?",
+                        connectors: &[("HDMI-A-2", "?")],
+                        ..IGPU
+                    },
+                ],
+            ),
+            Machine {
+                hidden: true,
+                ..machine(
+                    "that desktop, no /sys/class/drm (a sandbox)",
+                    &[NVIDIA, IGPU],
+                )
+            },
+            machine("NVIDIA alone", &[NVIDIA]),
+            machine(
+                "a VM: virtio-gpu",
+                &[Gpu {
+                    pci: "pci0000:00/0000:00:01.0",
+                    ids: ["0x1af4", "0x1050", "0x030000"],
+                    boot_vga: "1",
+                    driver: "virtio-pci",
+                    card: 0,
+                    render: 128,
+                    connectors: &[("Virtual-1", "connected")],
+                }],
+            ),
+            Machine {
+                appimage: true,
+                ..machine("the AppImage on this dev box", &DEV_BOX)
+            },
+            Machine {
+                appimage: true,
+                ..machine(
+                    "the AppImage on the NVIDIA-primary desktop",
+                    &[NVIDIA, IGPU],
+                )
+            },
+        ];
+        let mut out = String::new();
+        for machine in machines {
+            let tmp = tempfile::tempdir().unwrap();
+            let mut class = fake_drm(tmp.path(), machine.gpus);
+            if machine.hidden {
+                class = tmp.path().join("missing");
+            }
+            let nodes = scan_render_nodes(&class, Path::new("/dev/dri"));
+            let cards = scan_cards(&class);
+            let choice = effective_va_device(None, None, &nodes);
+            let va_driver = choice
+                .as_ref()
+                .and_then(|c| node_for(&c.device, &nodes))
+                .and_then(|n| libva_driver_for(n.vendor?, n.device_id, &VaDrivers::default()));
+            let icd = match choice.as_ref().and_then(|c| c.vendor) {
+                Some(VENDOR_AMD) => "radeon_icd",
+                _ => "intel_icd",
+            };
+            // The bundle's Mesa manifests are Arch's, named without the
+            // architecture; NixOS's and Fedora's carry it.
+            let arch = if machine.appimage { "" } else { ".x86_64" };
+            let (share, appdir, vars) = if machine.appimage {
+                let share = format!("{APPDIR}/share");
+                let sharun = vec![
+                    (
+                        EGL_VENDOR_FILES,
+                        format!(
+                            "/usr/share/glvnd/egl_vendor.d/10_nvidia.json:{share}/glvnd/egl_vendor.d/50_mesa.json"
+                        ),
+                    ),
+                    (
+                        VK_DRIVER_FILES,
+                        format!("{share}/vulkan/icd.d:/usr/share/vulkan/icd.d/nvidia_icd.json"),
+                    ),
+                ];
+                (share, Some(APPDIR), sharun)
+            } else {
+                ("/usr/share".to_owned(), None, Vec::new())
+            };
+            let env = |key: &str| vars.iter().find(|(k, _)| *k == key).map(|(_, v)| v.clone());
+            let access = opens(&nodes, None);
+            let _ = writeln!(out, "=== {}", machine.name);
+            if cards.is_empty() {
+                let _ = writeln!(out, "no card in sysfs");
+            }
+            for card in &cards {
+                let _ = writeln!(out, "{}", card_line(&class, card, &nodes));
+            }
+            for (key, value) in &vars {
+                let _ = writeln!(out, "inherits {key}={value}");
+            }
+            for (process, for_gui) in [("window", true), ("CLI", false)] {
+                let plan = plan_gpu_env(&GpuEnvInputs {
+                    choice: choice.as_ref(),
+                    nodes: &nodes,
+                    for_gui,
+                    env: &env,
+                    mesa_egl_vendor: Some(format!("{share}/glvnd/egl_vendor.d/50_mesa.json")),
+                    vulkan_icd: Some(format!("{share}/vulkan/icd.d/{icd}{arch}.json")),
+                    va_driver,
+                    appdir,
+                    access: &access,
+                    cards: &cards,
+                });
+                let report = GpuReport {
+                    nodes: Vec::new(),
+                    choice: None,
+                    changes: plan.changes,
+                    notes: plan.notes,
+                    applied: true,
+                };
+                let _ = writeln!(out, "{process}:");
+                for line in report.lines() {
+                    let _ = writeln!(out, "  {line}");
+                }
+            }
+            out.push('\n');
+        }
+        insta::assert_snapshot!("pins_by_machine", out);
     }
 
     #[test]
@@ -3164,6 +3965,17 @@ mod tests {
         for_gui: bool,
         vars: &[(&str, &str)],
     ) -> GpuEnvPlan {
+        appimage_plan_on(nodes, &[], access, for_gui, vars)
+    }
+
+    /// [`appimage_plan`] on a machine whose DRM cards are `cards`.
+    fn appimage_plan_on(
+        nodes: &[RenderNode],
+        cards: &[DrmCard],
+        access: &[NodeAccess],
+        for_gui: bool,
+        vars: &[(&str, &str)],
+    ) -> GpuEnvPlan {
         let env = |key: &str| {
             vars.iter()
                 .find(|(k, _)| *k == key)
@@ -3184,6 +3996,7 @@ mod tests {
             va_driver: driver,
             appdir: Some(APPDIR),
             access,
+            cards,
         })
     }
 
@@ -3207,7 +4020,8 @@ mod tests {
     /// rule replaces them: the window's EGL on the bundled Mesa whenever
     /// the chosen node is Intel's or AMD's (NVIDIA there or not), and every
     /// process's Vulkan on the chosen vendor's bundled driver when NVIDIA
-    /// is there. A user's own values, which point elsewhere, stay; a user's
+    /// is there; while NVIDIA drives a screen, neither, and sharun's stay.
+    /// A user's own values, which point elsewhere, stay; a user's
     /// `VK_ICD_FILENAMES` goes into sharun's `VK_DRIVER_FILES`, which the
     /// Vulkan loader reads instead of it.
     #[test]
@@ -3343,6 +4157,36 @@ mod tests {
         );
         assert_eq!(plan.notes, [given]);
 
+        // While NVIDIA drives a screen Qrec pins neither, and sharun's lists
+        // stay: the host's NVIDIA EGL first, then the bundled Mesa; the
+        // bundled Vulkan drivers and the host's NVIDIA one. libva's driver
+        // and GTK's renderer are still Qrec's.
+        let screens = [
+            drm_card("card0", Some(VENDOR_INTEL), Some(false), &[]),
+            drm_card("card1", Some(VENDOR_NVIDIA), Some(true), &["DP-1"]),
+        ];
+        let plan = appimage_plan_on(&dev_box, &screens, &opens(&dev_box, None), true, &sharun);
+        assert_eq!(
+            keys(&plan),
+            [
+                set(LIBVA_DRIVER_NAME, "iHD".into(), None),
+                set(GDK_DISABLE, "vulkan".into(), None),
+            ]
+        );
+        assert_eq!(
+            plan.notes,
+            [
+                "NVIDIA drives a screen (card1: DP-1 connected): EGL and Vulkan aren't pinned \
+                 away from it"
+            ]
+        );
+        let plan = appimage_plan_on(&dev_box, &screens, &opens(&dev_box, None), false, &sharun);
+        assert_eq!(keys(&plan), [set(LIBVA_DRIVER_NAME, "iHD".into(), None)]);
+        assert_eq!(
+            plan.notes,
+            ["NVIDIA drives a screen (card1: DP-1 connected): Vulkan isn't pinned away from it"]
+        );
+
         // NVIDIA alone: no Intel or AMD node to pin to; sharun's NVIDIA-first
         // EGL stays, so NVIDIA's driver draws.
         let nvidia = [node(128, Some(VENDOR_NVIDIA))];
@@ -3428,6 +4272,7 @@ mod tests {
                 va_driver: Some(DRIVER_IHD),
                 appdir,
                 access: &missing,
+                cards: &[],
             })
         };
         assert_eq!(gdk(&plan(true, None)), ["GDK_DISABLE=vulkan"]);

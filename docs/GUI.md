@@ -1580,7 +1580,13 @@ time; A§8.7 rules for every child).
   - GSK GL used half the main-thread time and 13–20 points less CPU than
     Vulkan on the Intel iGPU;
   - compositor screenshots of a Vulkan-rendered window tore.
-- The existing EGL and Vulkan pins stay; `doctor` prints the note.
+- `GDK_DISABLE=vulkan` comes whichever GPU drives the screens. The EGL pin
+  (Mesa) and the Vulkan pin (the chosen GPU's driver, every process's)
+  hold only while no NVIDIA card drives a screen (A§8.10: one of its
+  connectors reads `connected`, or it is the boot VGA device, from sysfs
+  alone); while one does, no process sets either, and a note says why
+  ("NVIDIA drives a screen (card0: DP-1 connected): EGL and Vulkan aren't
+  pinned away from it"). `doctor` prints the notes.
 - Inside an AppImage with no render node it may open (a container without
   `/dev/dri`, a VM without 3D), `GDK_DISABLE=gl,vulkan` instead: GTK draws
   with Cairo, as the pixman suites do, since the AppImage's Mesa has no
@@ -1596,15 +1602,17 @@ time; A§8.7 rules for every child).
   (`gpu::current_gl_strings`): no context is created and no device opened
   (A§8.10). Software GL (llvmpipe, softpipe) through the Mesa EGL Qrec
   pinned beside an NVIDIA GPU also logs a warning: NVIDIA may be rendering
-  the desktop (X11 with PRIME output, for example), and the user's own
-  `__EGL_VENDOR_LIBRARY_FILENAMES` (NVIDIA's `10_nvidia.json`), which Qrec
-  leaves alone, is the way out. S23's Copy report has both under its
-  session line (`renderer::seen`, `DoctorReport::to_text_with`).
+  the desktop in a way sysfs doesn't show (X11 with PRIME output, for
+  example), and the user's own `__EGL_VENDOR_LIBRARY_FILENAMES` (NVIDIA's
+  `10_nvidia.json`), which Qrec leaves alone, is the way out. S23's Copy
+  report has both under its session line (`renderer::seen`,
+  `DoctorReport::to_text_with`).
 - Nothing may start a thread before `prepare_gpu_env`, which runs first in
   `main`.
 - Check with an strace of the GUI start
   (`crates/qrec/tests/gui_support/scripts/gpu-opens.sh`) that only the
-  chosen render node is opened (G§8.6).
+  chosen render node is opened (G§8.6), on a machine where NVIDIA drives
+  no screen (the dev box): where it does, the window may draw on NVIDIA.
 
 ### G§3.14 Theme, scale, motion, fonts, icons, art
 
