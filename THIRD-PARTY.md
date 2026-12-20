@@ -16,12 +16,13 @@ MIT`: the AppStream metainfo's `project_license` and the Nix package's
 `meta.license`. The .deb keeps these texts, Qrec's among them, in
 `/usr/share/doc/qrec/copyright` instead of `share/licenses`, as Debian does
 (`packaging/deb/debian/copyright`, where MIT is called Expat), and the AUR
-package all five in `/usr/share/licenses/qrec/`, where Arch keeps a
-package's; its PKGBUILD's `license` array names the same four.
+packages all five in `/usr/share/licenses/<package>/` (`qrec/`,
+`qrec-git/`), where Arch keeps a package's; their PKGBUILDs' `license`
+arrays name the same four.
 
 Qrec links GTK 4, libadwaita, GStreamer, GES, GLib and their dependencies,
 which are under the LGPL-2.1-or-later or similar licenses, and it runs
-`ffmpeg` and `ffprobe` as separate programs. The Nix flake, the AUR package
+`ffmpeg` and `ffprobe` as separate programs. The Nix flake, the AUR packages
 and the .deb take these from the distribution. The AppImage bundles them,
 together with ffmpeg, x264 and GStreamer's x264enc, which are under the
 GPL-2.0-or-later; its README (`packaging/appimage/README.md`) lists what it

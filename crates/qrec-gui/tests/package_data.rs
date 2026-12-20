@@ -19,7 +19,8 @@
 //! the repository's texts.
 //! The AUR's `qrec` (`packaging/aur/qrec/PKGBUILD`) builds the release's
 //! vendored source tarball at the workspace's version, asks for the Arch
-//! run list's packages and builds with the Arch build list's.
+//! run list's packages and builds with the Arch build list's; its
+//! `qrec-git` builds main with the same recipe.
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -1247,6 +1248,112 @@ fn the_aur_package_builds_the_release_tarball() {
             ),
         "{}: the 0BSD license",
         path.display()
+    );
+}
+
+/// The text of `text` from the first `from` to the end of the first `to`
+/// after it.
+fn section<'a>(text: &'a str, from: &str, to: &str) -> &'a str {
+    let start = text
+        .find(from)
+        .unwrap_or_else(|| panic!("the PKGBUILD has no {from:?}"));
+    let length = text[start..]
+        .find(to)
+        .unwrap_or_else(|| panic!("the PKGBUILD has no {to:?} after {from:?}"))
+        + to.len();
+    &text[start..start + length]
+}
+
+/// The AUR's `qrec-git` (packaging/aur/README.md) builds the repository's
+/// main with qrec's recipe: the same maintainer and license lines, the same
+/// lines from pkgdesc to options (the metadata and what it depends on, which
+/// [`the_aur_packages_depends_are_the_arch_lists`] holds to the Arch lists)
+/// and the same build(), check() and package(), as written. Its one source
+/// is the repository's git; pkgver() makes its version of git describe's,
+/// `v0.2.1-19-g46f182a` giving `0.2.1.r19.g46f182a` (the tags are
+/// annotated), with the sed packaging/aur/test.sh and publish.sh use for
+/// the same; prepare() fetches every crate Cargo.lock names, so that build()
+/// and check() run frozen and offline, as qrec's. It provides qrec at its
+/// version and conflicts with it. Its pkgver here is the workspace's, which
+/// the release commit sets as qrec's, and its pkgrel 1: the AUR's copy has
+/// the version of the commit it was published from, and the AUR's pkgrel.
+#[test]
+fn the_aur_git_package_builds_main_with_qrecs_recipe() {
+    let qrec = pkgbuild("qrec");
+    let text = pkgbuild("qrec-git");
+    let word = |name: &str| pkgbuild_word(&text, name);
+    let value = |name: &str| pkgbuild_value(&text, name);
+
+    let header = |text: &str| text.lines().take(2).map(str::to_owned).collect::<Vec<_>>();
+    assert_eq!(
+        header(&text),
+        header(&qrec),
+        "qrec's maintainer and license"
+    );
+    let shared = |text: &str| section(text, "\npkgdesc=", "\noptions=('!debug')\n").to_owned();
+    assert_eq!(
+        shared(&text),
+        shared(&qrec),
+        "qrec-git's lines from pkgdesc to options aren't qrec's"
+    );
+    let tail = |text: &str| {
+        let (_, tail) = text
+            .split_once("\nbuild() {\n")
+            .expect("the PKGBUILD has a build()");
+        tail.to_owned()
+    };
+    assert_eq!(
+        tail(&text),
+        tail(&qrec),
+        "qrec-git's build(), check() and package() aren't qrec's"
+    );
+
+    let version = workspace_value("version");
+    let repository = workspace_value("repository");
+    assert_eq!(word("pkgname"), "qrec-git");
+    assert_eq!(
+        word("pkgver"),
+        version,
+        "the release commit sets packaging/aur/qrec-git/PKGBUILD's pkgver too"
+    );
+    assert_eq!(word("pkgrel"), "1", "the AUR's copy has the AUR's pkgrel");
+    assert_eq!(value("makedepends"), ["cargo", "git"]);
+    assert_eq!(value("provides"), ["qrec=$pkgver"]);
+    assert_eq!(value("conflicts"), ["qrec"]);
+    assert_eq!(word("_src"), "qrec", "the source's folder");
+    assert_eq!(
+        value("source"),
+        [format!("qrec::git+{repository}.git")],
+        "the repository's git, and nothing else"
+    );
+    assert_eq!(value("sha256sums"), ["SKIP"]);
+    assert_eq!(text.matches("'SKIP'").count(), 1, "the git source's");
+
+    let describe = "sed 's/^v//;s/\\([^-]*-g\\)/r\\1/;s/-/./g'";
+    assert_eq!(
+        pkgbuild_function(&text, "pkgver"),
+        [
+            "cd \"$_src\"".to_owned(),
+            format!("git describe --long --abbrev=7 | {describe}"),
+        ]
+    );
+    for script in ["test.sh", "publish.sh"] {
+        let path = repo().join("packaging/aur").join(script);
+        let script =
+            fs::read_to_string(&path).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
+        assert!(
+            script.contains(describe),
+            "{} doesn't make pkgver()'s version of git describe's with its sed, {describe}",
+            path.display()
+        );
+    }
+    assert_eq!(
+        pkgbuild_function(&text, "prepare"),
+        [
+            "cd \"$_src\"",
+            "export RUSTUP_TOOLCHAIN=stable",
+            "cargo fetch --locked --target host-tuple",
+        ]
     );
 }
 

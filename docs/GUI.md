@@ -3858,8 +3858,8 @@ names the icon after the app id; Categories `AudioVideo;Video;Recorder;`,
 `StartupWMClass=com.rsensato.qrec`, the GTK application id), and
 `data/install.sh <prefix>` installs it with the icons, the fonts and the
 license texts (`data/install.sh <prefix> <name>` puts every license text
-in `share/licenses/<name>/`, for Flatpak's app id and the AUR package's
-name). Since the pen
+in `share/licenses/<name>/`, for Flatpak's app id and the AUR packages'
+names). Since the pen
 export (the icons and art lane): the scalable icon is the pen's app icon
 (`ptPs6`), `data/icons/hicolor/scalable/apps/com.rsensato.qrec.svg`, which
 `qrec-gui/tests/art.rs` writes from `artwork.html`'s "Art · App icon" (its
@@ -3890,7 +3890,8 @@ each file's license, and license texts equal to the repository's; the
 AUR's `qrec` PKGBUILD: its pkgver the workspace's version, its one source
 the release's vendored tarball, its build, check and package commands,
 its license array, maintainer and 0BSD license, and its depends and
-makedepends against the Arch run and build lists) and
+makedepends against the Arch run and build lists; `qrec-git`'s: qrec's
+recipe as written, its git source, pkgver() and prepare()) and
 `gui_smoke`'s packaged case (G§8.5: the seven sizes, the fonts and their
 OFL texts equal to `data/fonts/`'s, the licenses).
 

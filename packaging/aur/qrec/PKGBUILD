@@ -3,8 +3,9 @@
 #
 # Qrec from its release's source tarball, which holds every crate it builds
 # with. Kept in https://github.com/luizcarlos1405/qrec, packaging/aur/ (its
-# README says how it is tested): the AUR's copy is this file with the
-# tarball's sha256 in place of SKIP, and the AUR's pkgrel.
+# README says how it is tested and published), with qrec-git's recipe: the
+# AUR's copy is this file with the tarball's sha256 in place of SKIP, and
+# the AUR's pkgrel.
 
 pkgname=qrec
 pkgver=0.2.1
@@ -59,9 +60,10 @@ build() {
   export CARGO_TARGET_DIR=target
   # The lints the workspace denies (Cargo.toml) warn instead: a newer rustc
   # than Qrec's CI may find new ones. Cargo's own --cap-lints, which comes
-  # first, still silences the vendored crates.
+  # first, still silences the crates Qrec depends on.
   export RUSTFLAGS="${RUSTFLAGS:-} --cap-lints=warn"
-  # Offline, every crate from vendor/ (the tarball's .cargo/config.toml).
+  # Offline: every crate is here already, in qrec's tarball (vendor/, which
+  # its .cargo/config.toml names) or fetched by qrec-git's prepare().
   cargo build --frozen --release -p qrec
 }
 

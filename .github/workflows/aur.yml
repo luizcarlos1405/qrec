@@ -1,10 +1,12 @@
 # Builds the AUR packages of packaging/aur/ with makepkg in today's
-# archlinux:latest, from this commit's vendored source tarball, runs namcap
-# on each PKGBUILD and package, installs the package in a fresh container
-# and tries it (packaging/aur/test.sh; packaging/aur/README.md). Arch
-# changes every day, so it also runs every Monday. It only tests: the
-# maintainer publishes to the AUR by hand, so it has no secret and no
-# environment, and no release waits for it.
+# archlinux:latest, qrec from this commit's vendored source tarball and
+# qrec-git from this commit's git, runs namcap on each PKGBUILD and
+# package, installs the package in a fresh container and tries it
+# (packaging/aur/test.sh; packaging/aur/README.md). Arch changes every
+# day, so it also runs every Monday. It only tests: the maintainer
+# publishes to the AUR by hand (packaging/aur/publish.sh, which refuses to
+# run in CI), so it has no secret and no environment, and no release waits
+# for it.
 name: AUR
 
 on:
@@ -64,7 +66,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        package: [qrec]
+        package: [qrec, qrec-git]
     env:
       JOBS: 4
       QREC_AUR_DIR: ${{ github.workspace }}/tmp/aur
@@ -72,7 +74,8 @@ jobs:
       - uses: actions/checkout@v4
         with:
           # Nix reads the checkout as a flake (--inputs-from .), and a
-          # shallow one it refuses.
+          # shallow one it refuses; qrec-git's pkgver() describes the
+          # commit from the release tags, which this fetches too.
           fetch-depth: 0
       - uses: cachix/install-nix-action@v31
         with:
@@ -80,8 +83,9 @@ jobs:
           # for anonymous calls the runners' shared addresses can reach.
           github_access_token: ${{ github.token }}
 
-      # The tarball is made with the flake's cargo, GNU tar and xz, as the
-      # release's is (packaging/source-tarball.sh).
+      # qrec's tarball is made with the flake's cargo, GNU tar and xz, as
+      # the release's is (packaging/source-tarball.sh); qrec-git's source
+      # is the checkout's git.
       - name: Build and try ${{ matrix.package }} in archlinux:latest
         run: |
           nix shell --inputs-from . nixpkgs#cargo nixpkgs#gnutar nixpkgs#xz \

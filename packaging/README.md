@@ -1,9 +1,11 @@
 # Packaging
 
 - `appimage/`: the AppImage, built and tried in docker (its README).
-- `aur/`: the AUR's `qrec` PKGBUILD, which builds the release's source
-  tarball with makepkg, and `test.sh`, which builds it and tries it in
-  docker (its README).
+- `aur/`: the AUR's PKGBUILDs, `qrec`, which builds the release's source
+  tarball with makepkg, and `qrec-git`, which builds main's git with the
+  same recipe; `test.sh`, which builds them and tries them in docker, and
+  `publish.sh`, with which the maintainer publishes them by hand (its
+  README).
 - `deb/`: the .deb for Ubuntu 26.04 and newer and Debian testing, built in
   docker from the source tarball and tried there with apt (its README).
 - `distros/`: the packages that build Qrec and that it runs with on Arch,

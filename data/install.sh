@@ -35,14 +35,14 @@
 # and commas: always quoted, never a glob.
 #
 # With a license folder name (Flatpak's app id: share/licenses/<app-id>;
-# the AUR package's name, as Arch keeps a package's licenses), every
+# an AUR package's name, as Arch keeps a package's licenses), every
 # license text goes in share/licenses/<name>/ instead of qrec/ and
 # qrec-fonts/.
 #
 # Needs only sh and install. The Nix package runs it in postInstall
 # (flake.nix), the AppImage's build in its container
-# (packaging/appimage/build.sh), the AUR package's package()
-# (packaging/aur/qrec/PKGBUILD), and the .deb's debian/rules
+# (packaging/appimage/build.sh), the AUR packages' package()
+# (packaging/aur/*/PKGBUILD), and the .deb's debian/rules
 # (packaging/deb/debian), which then removes share/licenses: Debian keeps
 # the license texts in the package's copyright file. `data/install.sh
 # ~/.local` installs it for one person, with the binary in ~/.local/bin.

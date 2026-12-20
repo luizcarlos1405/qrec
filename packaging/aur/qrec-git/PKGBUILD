@@ -1,0 +1,103 @@
+# Maintainer: Luiz de Oliveira <luizcarlos1405 at gmail dot com>
+# SPDX-License-Identifier: 0BSD
+#
+# Qrec from its main branch, every crate fetched from crates.io in
+# prepare(). Kept in https://github.com/luizcarlos1405/qrec, packaging/aur/
+# (its README says how it is tested and published), with qrec's recipe.
+# pkgver is the workspace's here, as qrec's: makepkg replaces it with
+# pkgver()'s as it builds, and the AUR's copy has the one of the commit it
+# was published from, with the AUR's pkgrel.
+
+pkgname=qrec-git
+pkgver=0.2.1
+pkgrel=1
+pkgdesc='Quick screen and camera recorder with a built-in editor'
+arch=('x86_64')
+url='https://github.com/luizcarlos1405/qrec'
+license=('GPL-3.0-or-later' 'OFL-1.1' 'ISC' 'MIT')
+depends=(
+  # The libraries qrec links that the packages below don't name
+  'cairo' 'glib2' 'glibc' 'graphene' 'gstreamer' 'gtk4' 'libgcc' 'pango'
+  # What Qrec runs with on Arch (packaging/distros/arch-run.txt), but
+  # wl-clipboard, an optdepend
+  'libadwaita'             # linked
+  'gst-editing-services'   # GES: linked, and its nle and ges plugins
+  'gst-plugins-base-libs'  # linked; compositor, videorate, videoconvertscale, app, ...
+  'gst-plugins-good'       # v4l2src, pulsesrc, ximagesrc, matroska, flac, ...
+  'gst-plugins-bad-libs'   # h264parse
+  'gst-plugins-ugly'       # x264enc: records on the CPU
+  'gst-libav'              # avdec_h264: the editor plays the takes
+  'gst-plugin-gtk4'        # gtk4paintablesink: the window's canvas
+  'gst-plugin-pipewire'    # pipewiresrc: screens on Wayland
+  'gst-plugin-va'          # records with Intel and AMD GPUs (VA-API)
+  'ffmpeg'                 # exports; ffprobe reads the takes
+  'libpulse'               # pactl: lists the mics and system audio
+  'xdg-desktop-portal'     # screens on Wayland, with the desktop's backend
+  # The folders of the app icon
+  'hicolor-icon-theme'
+)
+optdepends=(
+  'xdg-desktop-portal-gnome: screens on GNOME and niri'
+  'xdg-desktop-portal-kde: screens on KDE Plasma'
+  'xdg-desktop-portal-wlr: screens on sway, river, labwc and other wlroots compositors'
+  'xdg-desktop-portal-hyprland: screens on Hyprland'
+  'pipewire-pulse: mics and system audio through PipeWire'
+  'intel-media-driver: records with the GPU on Intel, Broadwell and newer'
+  'libva-intel-driver: records with the GPU on older Intel chips'
+  'mesa: records with the GPU on AMD'
+  'wl-clipboard: a copied frame stays on the clipboard after Qrec quits'
+)
+options=('!debug')
+makedepends=('cargo' 'git')
+provides=("qrec=$pkgver")
+conflicts=('qrec')
+_src=qrec
+source=('qrec::git+https://github.com/luizcarlos1405/qrec.git')
+sha256sums=('SKIP')
+
+pkgver() {
+  cd "$_src"
+  # v0.2.1-19-g46f182a -> 0.2.1.r19.g46f182a: the last release's tag (they
+  # are annotated), the commits since, and the commit's hash.
+  git describe --long --abbrev=7 | sed 's/^v//;s/\([^-]*-g\)/r\1/;s/-/./g'
+}
+
+prepare() {
+  cd "$_src"
+  export RUSTUP_TOOLCHAIN=stable
+  # Every crate Cargo.lock names, for this machine's target, so that
+  # build() and check() run offline.
+  cargo fetch --locked --target host-tuple
+}
+
+build() {
+  cd "$_src"
+  export RUSTUP_TOOLCHAIN=stable
+  export CARGO_TARGET_DIR=target
+  # The lints the workspace denies (Cargo.toml) warn instead: a newer rustc
+  # than Qrec's CI may find new ones. Cargo's own --cap-lints, which comes
+  # first, still silences the crates Qrec depends on.
+  export RUSTFLAGS="${RUSTFLAGS:-} --cap-lints=warn"
+  # Offline: every crate is here already, in qrec's tarball (vendor/, which
+  # its .cargo/config.toml names) or fetched by qrec-git's prepare().
+  cargo build --frozen --release -p qrec
+}
+
+check() {
+  cd "$_src"
+  # The pure core's tests, as the Nix package and the .deb run them: the
+  # other crates' need a session bus, devices and ffmpeg. makepkg keeps
+  # build()'s RUSTFLAGS for check(), so cargo compiles again only the
+  # crates whose features the tests change.
+  cargo test --frozen --release -p qrec-core
+}
+
+package() {
+  cd "$_src"
+  install -Dm755 target/release/qrec "$pkgdir/usr/bin/qrec"
+  # The desktop entry, the AppStream metainfo, the icons, the GUI's fonts
+  # in /usr/share/qrec/fonts, where it looks for them (next to /usr/bin),
+  # and the license texts, all five in /usr/share/licenses/$pkgname, where
+  # Arch keeps a package's: Qrec's, Lucide's and the fonts' OFL texts.
+  sh data/install.sh "$pkgdir/usr" "$pkgname"
+}
