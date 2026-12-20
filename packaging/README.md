@@ -2,15 +2,16 @@
 
 - `appimage/`: the AppImage, built and tried in docker (its README).
 - `deb/`: the .deb for Ubuntu 26.04 and newer and Debian testing, built in
-  docker from the source tarball (its README).
+  docker from the source tarball and tried there with apt (its README).
 - `distros/`: the packages that build Qrec and that it runs with on Arch,
   Debian testing and Ubuntu 26.04, which README.md quotes, and `check.sh`,
   which builds and checks Qrec there in docker (its README).
 - `source-tarball.sh`: the source tarball with every crate vendored (below).
 
 The Nix package is `flake.nix`'s. `.github/workflows/packages.yml` makes
-the AppImage and the source tarball and attaches both to a release;
-`.github/workflows/distros.yml` runs `distros/check.sh`.
+the AppImage, the .deb and the source tarball, tries both packages, and
+attaches all three to a release; `.github/workflows/distros.yml` runs
+`distros/check.sh`.
 
 ## The source tarball
 
@@ -100,7 +101,7 @@ tarball.
 `packages.yml`'s `source` job runs the script, as above, on every run of
 the workflow: pushes to main and distribution-work and pull requests that
 change what it builds (this script among them), `v*` tags, and runs by
-hand. The tarball and its `.sha256` are the run's `qrec-source` artifact.
-At a `v*` tag the job makes the tag's tarball, and the release job, which
-waits for it and for the AppImage, attaches both, with their checksums, to
-the tag's release.
+hand. The tarball and its `.sha256` are the run's `qrec-source` artifact,
+which the `deb` job builds the .deb from. At a `v*` tag the job makes the
+tag's tarball, and the release job, which waits for it, the AppImage and
+the .deb, attaches them all, with their checksums, to the tag's release.

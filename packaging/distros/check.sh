@@ -49,6 +49,10 @@
 # and 12 GB. Without a GPU node there, the distribution's GPU probers can't
 # reach one, but nothing scans them anyway: Qrec's filter leaves them out
 # (A§8.10) and the tests get a folder without them.
+#
+# packaging/deb/test.sh runs two of these steps where it installed the .deb
+# (this checkout at /src, its results in /out): run-list-doctor, on what
+# apt installed with the package, and registries, last.
 set -eu
 
 DEFAULT_IMAGES="archlinux:latest ubuntu:26.04 debian:testing"
@@ -64,7 +68,8 @@ TESTS="-p qrec-cli --test parse --test exec -p qrec --test cli --test preview
 # The doctor's checks that must pass in a container (doctor.rs's ids):
 # what records and exports on the CPU, all but the screens' (no display)
 # and pactl's (no sound server). The VA-API ones can't pass without a GPU
-# node, and the OpenH264 ones are needed only without x264.
+# node, and the OpenH264 ones are needed only without x264. The .deb's
+# test holds the installed package to them too.
 DOCTOR_OK="gstreamer ges gst.compositor gst.videorate gst.gtk4paintablesink gst.h264dec
 	gst.matroskademux gst.flacdec gst.v4l2src gst.pulsesrc gst.x264enc gst.h264parse
 	gst.matroskamux gst.flacenc ffmpeg ffprobe ffmpeg.decoders ffmpeg.demuxers
@@ -399,6 +404,12 @@ step_run_list_doctor() {
 	esac
 	doctor_checks "$OUT/run-list-doctor.json" || status=1
 	return "$status"
+}
+
+# Not a step of this script's: packaging/deb/test.sh's last, after its
+# take, its export and its window started GStreamer again.
+step_registries() {
+	registries_clean /root/.cache
 }
 
 versions() {

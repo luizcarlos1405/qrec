@@ -1,12 +1,15 @@
 # Builds and tries the packages a release attaches. They share this
 # workflow so that a single release job uploads them all, and two jobs
-# never both make a draft for one tag. For now these are the AppImage
+# never both make a draft for one tag. These are the AppImage
 # (packaging/appimage/README.md), tried on Ubuntu 24.04, Debian 13, Fedora
-# and Arch in containers, and the source tarball with every crate vendored
-# (packaging/README.md). The AppImage, its checksum and its package list,
-# and the tarball and its checksum, are the run's artifacts; for a v* tag
-# they also go to that tag's GitHub release, a draft with CHANGELOG.md's
-# notes when the job makes it.
+# and Arch in containers; the .deb (packaging/deb/README.md), built from
+# the source tarball and installed with apt on Ubuntu 26.04, with and
+# without its Recommends, and, in jobs no release waits for, on Debian
+# testing and Ubuntu's newest release; and the source tarball with every
+# crate vendored (packaging/README.md). Each package with its checksum,
+# and the AppImage's and the .deb's build lists, are the run's artifacts;
+# for a v* tag they also go to that tag's GitHub release, a draft with
+# CHANGELOG.md's notes when the job makes it.
 name: Packages
 
 on:
@@ -17,18 +20,36 @@ on:
       - "crates/**"
       - "data/**"
       - "packaging/appimage/**"
+      - "packaging/deb/**"
       - "packaging/source-tarball.sh"
+      # What the .deb's build and test read besides: the apt run list its
+      # Depends and Recommends must hold, the doctor's checks the test
+      # shares with the source build's, LICENSE, without which
+      # data/install.sh stops (in the AppImage's build too), and
+      # THIRD-PARTY.md, one of the .deb's docs. Its other docs, README.md
+      # and CHANGELOG.md, change with most commits and are left out: only
+      # renaming or removing one would break the build.
+      - "packaging/distros/apt-run.txt"
+      - "packaging/distros/check.sh"
+      - "LICENSE"
+      - "THIRD-PARTY.md"
       - "Cargo.toml"
       - "Cargo.lock"
       # The source job's cargo, GNU tar and xz: the flake's nixpkgs.
       - "flake.lock"
       - ".github/workflows/packages.yml"
   pull_request:
+    # push's paths.
     paths:
       - "crates/**"
       - "data/**"
       - "packaging/appimage/**"
+      - "packaging/deb/**"
       - "packaging/source-tarball.sh"
+      - "packaging/distros/apt-run.txt"
+      - "packaging/distros/check.sh"
+      - "LICENSE"
+      - "THIRD-PARTY.md"
       - "Cargo.toml"
       - "Cargo.lock"
       - "flake.lock"
@@ -40,7 +61,7 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  build:
+  appimage:
     runs-on: ubuntu-24.04
     timeout-minutes: 150
     env:
@@ -147,9 +168,107 @@ jobs:
             tmp/source/out/*-vendored.tar.xz.sha256
           if-no-files-found: error
 
+  # The .deb (packaging/deb/README.md), from the source job's tarball, the
+  # bytes the release attaches: build.sh builds it in an Ubuntu 26.04
+  # container with no network, qrec-core's tests included (no other job
+  # runs them), and test.sh installs it with apt on Ubuntu 26.04, with and
+  # without its Recommends, and tries it. Nothing is cached: the tarball
+  # holds every crate, and the builder image takes a few minutes to make.
+  deb:
+    needs: source
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    permissions:
+      contents: read
+    env:
+      JOBS: 4
+      QREC_DEB_DIR: ${{ github.workspace }}/tmp/deb
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: qrec-source
+          path: tmp/deb/source
+      - name: Build the .deb
+        run: packaging/deb/build.sh --source tmp/deb/source/qrec-*-vendored.tar.xz
+      - name: Install it with apt on Ubuntu 26.04 and try it
+        run: packaging/deb/test.sh ubuntu:26.04 ubuntu:26.04:norec
+      - name: Summary
+        if: always()
+        run: |
+          for summary in tmp/deb/test/*/summary.txt; do
+            [ -f "$summary" ] || continue
+            run=${summary%/summary.txt}
+            { echo "### ${run##*/}"; echo '```'; cat "$summary"; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+          done
+      - uses: actions/upload-artifact@v4
+        with:
+          name: qrec-deb
+          path: |
+            tmp/deb/out/*.deb
+            tmp/deb/out/*.deb.sha256
+            tmp/deb/out/*.deb.build.txt
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: qrec-deb-tests
+          path: |
+            tmp/deb/out/*.lintian.txt
+            tmp/deb/test/
+          if-no-files-found: ignore
+
+  # The same .deb on Debian testing and on Ubuntu's newest release
+  # (ubuntu:rolling), which change every day: what breaks there shows here
+  # without holding a release back. The release job doesn't wait for these
+  # jobs, and their failure doesn't fail the run.
+  deb-rolling:
+    name: deb on ${{ matrix.image }}
+    needs: deb
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    continue-on-error: true
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - image: debian:testing
+            name: debian-testing
+          - image: ubuntu:rolling
+            name: ubuntu-rolling
+    env:
+      JOBS: 4
+      QREC_DEB_DIR: ${{ github.workspace }}/tmp/deb
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: qrec-deb
+          path: tmp/deb/out
+      - name: Install it with apt on ${{ matrix.image }} and try it
+        run: packaging/deb/test.sh "$IMAGE"
+        env:
+          IMAGE: ${{ matrix.image }}
+      - name: Summary
+        if: always()
+        run: |
+          for summary in tmp/deb/test/*/summary.txt; do
+            [ -f "$summary" ] || continue
+            run=${summary%/summary.txt}
+            { echo "### ${run##*/}"; echo '```'; cat "$summary"; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+          done
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: qrec-deb-tests-${{ matrix.name }}
+          path: tmp/deb/test/
+          if-no-files-found: ignore
+
   release:
     if: startsWith(github.ref, 'refs/tags/v')
-    needs: [build, source]
+    needs: [appimage, deb, source]
     runs-on: ubuntu-24.04
     permissions:
       contents: write
@@ -164,11 +283,15 @@ jobs:
           path: out
       - uses: actions/download-artifact@v4
         with:
+          name: qrec-deb
+          path: out
+      - uses: actions/download-artifact@v4
+        with:
           name: qrec-source
           path: out
       # A release the job makes is a draft, with the tag's section of
       # CHANGELOG.md (`## 0.1.0 (…)` up to the next `## `) as its notes.
-      - name: Attach the AppImage and the source tarball to the release
+      - name: Attach the packages to the release
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ github.ref_name }}

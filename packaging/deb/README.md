@@ -104,6 +104,129 @@ cp -a packaging/deb/debian debian
 dpkg-buildpackage -b -us -uc            # ../qrec_<version>-1_amd64.deb
 ```
 
+## Try it
+
+```sh
+packaging/deb/test.sh                     # the last build, the four runs below
+packaging/deb/test.sh ubuntu:26.04:norec  # one run
+packaging/deb/test.sh ~/Downloads/qrec_0.3.0-1_amd64.deb debian:testing
+```
+
+The host needs docker, nothing else. Each run is a fresh container:
+`ubuntu:26.04`, `ubuntu:26.04:norec` (the same image, the .deb installed
+without its Recommends), `debian:testing` and `ubuntu:rolling` (Ubuntu's
+newest release) by default, one after another. It sees the .deb (by
+default the one `build.sh` left in `tmp/deb/out/`) and this checkout
+read-only, and gets no device, display, session bus or sound server. It
+installs the .deb with `apt-get install`, as people do, and then runs
+these steps, in `summary.txt`:
+
+1. `install`: how many packages apt installed with it, in how long;
+   `recommends`: which of its Recommends came, and with Recommends every
+   one (apt silently skips one it can't install);
+2. `version`: the installed package is the .deb's, and `qrec --version`
+   says its version;
+3. `files`: `/usr/bin/qrec` and every file `data/install.sh` installs
+   (the desktop entry, the metainfo, the icons and the three fonts) are
+   the package's, and this checkout's byte for byte; the fonts' sums are
+   `data/fonts/SHA256SUMS`'s, and there is no `/usr/share/licenses/qrec`
+   or `qrec-fonts`; `ldd`: the binary's libraries are all there;
+4. `doctor`: `packaging/distros/check.sh`'s doctor of the run list alone,
+   here of what apt installed with the package, before the test installs
+   anything of its own. `qrec doctor`, text and JSON
+   (`run-list-doctor.json`), must exit 0 with screens and audio off (no
+   display, no sound server), no required check failed and every check of
+   what records and exports on the CPU passed (check.sh's `DOCTOR_OK`),
+   pactl failing only to reach the sound server, and GStreamer scanning
+   the distribution's plugin folder through Qrec's copy without the GPU
+   probers its gstreamer1.0-plugins-bad ships; no GStreamer registry may
+   name one (`gst_plugins::DENIED`, read from the source). The checks a
+   container fails are info lines;
+5. `tools`: the test's own, jq, Xvfb, D-Bus and procps;
+6. `init`, `scene`, `take` and `export`, with the fake capture backend: a
+   project, a scene of a screen, a camera and a mic, a 6 s take and its
+   MP4 export, which `ffprobe` must read as H.264 and AAC;
+7. `window`: the window on a private Xvfb, in a D-Bus session of its own,
+   still running after 30 s, and a screenshot (Qrec's `gpu:` and
+   `renderer:` log lines, GTK's renderer and the warnings in its output
+   are info lines); `fonts`: Qrec's log says the three bundled fonts
+   resolve, from `/usr/share/qrec/fonts`;
+8. `registry`: after the take, the export and the window started
+   GStreamer again, still no registry names a GPU prober;
+9. `remove`: `apt-get remove --purge qrec` leaves none of its files;
+10. `lintian`, on Debian: Debian's lintian, newer than the builder's, with
+    the build's options.
+
+Results go to `tmp/deb/test/<run>/` (`summary.txt` first, then a log per
+step and the doctor's JSON), the screenshots to `tmp/deb/shots/<run>.png`.
+Containers run at `nice 19` on at most `JOBS` CPUs (default 3) and 12 GB.
+A failed step fails its run and prints the end of its log, and the script
+exits 1 if a run failed. A run takes 2 to 4 minutes, most of it apt. The
+checks hold the package to this checkout (`data/`, `DOCTOR_OK`, `DENIED`),
+so try a release's .deb from a checkout of its tag.
+
+A container can't show a real session: the portal and PipeWire for
+screens, the sound server, the global shortcuts. Nor VA encoding: unlike
+the AppImage's `test.sh`, this one never gives a container a render node,
+as the distribution's plugins hold the GPU probers. Those wait for a
+desktop or a VM.
+
+### Tried on (2026-12-20)
+
+The .deb of f45a52c, `qrec_0.2.1+git20261220.f45a52c-1_amd64.deb`, on
+the dev machine at 3 CPUs:
+
+| Run | Packages apt installed | Install | All steps | Result |
+| --- | --- | --- | --- | --- |
+| `ubuntu:26.04` (26.04.1) | 501 | 1m25s | 2m24s | all 15 checks pass |
+| `ubuntu:26.04:norec` | 387 | 1m02s | 2m01s | all 15 checks pass |
+| `debian:testing` (forky) | 586 | 1m11s | 2m25s | all 16 checks pass; lintian 2.144.0 shows only the two overrides |
+| `ubuntu:rolling` (26.10) | 515 | 2m27s | 3m24s | all 15 checks pass |
+
+The distribution's GPU probers were `hip`, `nvcodec`, `qsv` and `vulkan`
+on Ubuntu 26.04, `hip`, `msdk`, `nvcodec` and `qsv` on Debian testing, and
+those five on Ubuntu 26.10 (`vaapi`, the sixth, is gstreamer1.0-vaapi's,
+which nothing here installs); GStreamer scanned Qrec's copy without them,
+and no registry named one. The doctor's failed checks were the ones a
+container can't pass: no display, no sound server, no render node for VA
+(`gst.vah264enc`, `vaapi`), and no libopenh264 in the distributions'
+ffmpeg, which exports with libx264. The take and its export, 1920x1080
+H.264 and AAC, worked on all four, Debian testing's ffmpeg 9.1 included.
+The window drew with GL on Mesa's llvmpipe (`GskGLRenderer`), with the
+bundled fonts. A container sees the host's GPUs in sysfs, here an Intel
+iGPU and an NVIDIA GPU that drives no screen, so Qrec chose Mesa's EGL and
+its log warned that the window drew in software there. With Recommends,
+the window's D-Bus session started `xdg-desktop-portal`, which warned that
+it had no backend; without them, GTK warned that there was no
+accessibility bus.
+
+## In CI
+
+`.github/workflows/packages.yml`'s `deb` job builds the .deb with
+`build.sh --source` from the `source` job's tarball, the bytes the release
+attaches, on 4 CPUs and with `qrec-core`'s tests, which no other job runs.
+Then `test.sh ubuntu:26.04 ubuntu:26.04:norec` tries it. The .deb, its
+`.sha256` and its `.build.txt` are the run's `qrec-deb` artifact; the
+build's lintian report and the tests' results are `qrec-deb-tests`. At a
+`v*` tag the release job waits for this job, the AppImage's and the
+tarball's, and attaches all three packages with their files. Two more
+jobs, `deb on debian:testing` and `deb on ubuntu:rolling`, try the same
+.deb there. Those images change every day, so no release waits for them
+and their failure doesn't fail the run (`continue-on-error`); their
+results are the `qrec-deb-tests-debian-testing` and
+`qrec-deb-tests-ubuntu-rolling` artifacts.
+
+The workflow runs on pushes to main and distribution-work and pull
+requests that change what it builds or checks (`crates/`, `data/`, the
+AppImage's and the .deb's folders, the tarball's script, the apt run list
+and `packaging/distros/check.sh`, `LICENSE` and `THIRD-PARTY.md`, the
+Cargo manifest and lock, `flake.lock`, whose nixpkgs makes the tarball,
+the workflow), at `v*` tags and by hand. `README.md` and `CHANGELOG.md`,
+the .deb's other docs, aren't among them: most commits change them, and
+only renaming or removing one would break the build. The .deb's jobs
+cache nothing: the tarball holds every crate, and the builder image takes
+a few minutes to make.
+
 ## What it depends on, and why
 
 The library packages come from `dpkg-shlibdeps` (`${shlibs:Depends}`),

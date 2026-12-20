@@ -32,6 +32,9 @@
   `wl-clipboard` and `xdg-desktop-portal` it recommends.
   `packaging/deb/build.sh` builds it from the release's source tarball in
   an Ubuntu 26.04 container, with no network (`packaging/deb/README.md`).
+  CI installs each one with apt and tries it on Ubuntu 26.04, with and
+  without what it recommends, and on Debian testing and Ubuntu's newest
+  release (`packaging/deb/test.sh`).
 
 ### Changed
 

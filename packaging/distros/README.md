@@ -65,7 +65,11 @@ Then a fresh container of the same image installs the run list alone,
 gets the built binary and `data/install.sh`'s files, and runs
 `run-list-deps`, `run-list-install`, `run-list-ldd` (ldd finds every
 library the binary links) and `run-list-doctor` (the doctor as in step 4,
-`run-list-doctor.json`; jq is installed after it ran).
+`run-list-doctor.json`; jq is installed after it ran). The .deb's test
+(`packaging/deb/test.sh`) runs that step too, on what apt installed with
+the package, and `registries` (no registry names a prober) as its last:
+a change to `DOCTOR_OK` or the doctor's checks holds the .deb to it as
+well.
 
 Containers run at `nice 19` on at most `JOBS` CPUs (default 3) with 12 GB,
 one at a time, and get no device, display, session bus or sound server:
