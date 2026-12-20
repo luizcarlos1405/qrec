@@ -1,10 +1,12 @@
 # Builds and tries the packages a release attaches. They share this
 # workflow so that a single release job uploads them all, and two jobs
-# never both make a draft for one tag. For now the only one is the AppImage
+# never both make a draft for one tag. For now these are the AppImage
 # (packaging/appimage/README.md), tried on Ubuntu 24.04, Debian 13, Fedora
-# and Arch in containers. The AppImage, its checksum and its package list
-# are the run's artifacts; for a v* tag they also go to that tag's GitHub
-# release, a draft with CHANGELOG.md's notes when the job makes it.
+# and Arch in containers, and the source tarball with every crate vendored
+# (packaging/README.md). The AppImage, its checksum and its package list,
+# and the tarball and its checksum, are the run's artifacts; for a v* tag
+# they also go to that tag's GitHub release, a draft with CHANGELOG.md's
+# notes when the job makes it.
 name: Packages
 
 on:
@@ -15,16 +17,21 @@ on:
       - "crates/**"
       - "data/**"
       - "packaging/appimage/**"
+      - "packaging/source-tarball.sh"
       - "Cargo.toml"
       - "Cargo.lock"
+      # The source job's cargo, GNU tar and xz: the flake's nixpkgs.
+      - "flake.lock"
       - ".github/workflows/packages.yml"
   pull_request:
     paths:
       - "crates/**"
       - "data/**"
       - "packaging/appimage/**"
+      - "packaging/source-tarball.sh"
       - "Cargo.toml"
       - "Cargo.lock"
+      - "flake.lock"
       - ".github/workflows/packages.yml"
   workflow_dispatch:
 
@@ -105,9 +112,44 @@ jobs:
             tmp/appimage/shots/*.png
           if-no-files-found: ignore
 
+  # The source tarball with every crate vendored, on every run, so that what
+  # breaks it shows before a tag: at a v* tag, the tag's (whose Cargo.toml
+  # must say its version), else this run's commit. cargo, GNU tar and xz
+  # come from the flake's nixpkgs, as in the dev shell, which makes the same
+  # bytes from the same commit (packaging/README.md).
+  source:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          # Nix reads the checkout as a flake (--inputs-from .), and a
+          # shallow one it refuses.
+          fetch-depth: 0
+      - uses: cachix/install-nix-action@v31
+        with:
+          # Nix fetches the pinned nixpkgs through GitHub's API, whose limit
+          # for anonymous calls the runners' shared addresses can reach.
+          github_access_token: ${{ secrets.GITHUB_TOKEN }}
+      - name: Make the source tarball
+        env:
+          REV: ${{ startsWith(github.ref, 'refs/tags/v') && github.ref_name || 'HEAD' }}
+        run: |
+          nix shell --inputs-from . nixpkgs#cargo nixpkgs#gnutar nixpkgs#xz \
+            --command packaging/source-tarball.sh "$REV"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: qrec-source
+          path: |
+            tmp/source/out/*-vendored.tar.xz
+            tmp/source/out/*-vendored.tar.xz.sha256
+          if-no-files-found: error
+
   release:
     if: startsWith(github.ref, 'refs/tags/v')
-    needs: build
+    needs: [build, source]
     runs-on: ubuntu-24.04
     permissions:
       contents: write
@@ -120,9 +162,13 @@ jobs:
         with:
           name: qrec-appimage
           path: out
+      - uses: actions/download-artifact@v4
+        with:
+          name: qrec-source
+          path: out
       # A release the job makes is a draft, with the tag's section of
       # CHANGELOG.md (`## 0.1.0 (…)` up to the next `## `) as its notes.
-      - name: Attach the AppImage to the release
+      - name: Attach the AppImage and the source tarball to the release
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ github.ref_name }}

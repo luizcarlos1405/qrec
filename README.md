@@ -253,6 +253,10 @@ qrec doctor                          # checks every dependency, names what is mi
 
 - Rust from rustup works too: on Arch, leave `rust` out; on Debian and
   Ubuntu, put `build-essential` (the C linker) in place of `cargo rustc`.
+- A release's source tarball, `qrec-<version>-vendored.tar.xz` (next to
+  the AppImage), holds every crate Qrec builds with: in its folder,
+  `cargo build --frozen --release` downloads nothing, and the rest is as
+  above (`packaging/README.md`).
 - For yourself alone, without sudo: `install -Dm755 target/release/qrec
   ~/.local/bin/qrec` and `sh data/install.sh ~/.local`. The launcher's
   entry runs `qrec` from `PATH`, so `~/.local/bin` must be on your

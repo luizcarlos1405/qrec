@@ -19,6 +19,12 @@
   builds Qrec this way on all three every week and runs its tests and
   `qrec doctor` there, the doctor also with only the packages Qrec runs
   with installed.
+- Each release now has its source with every Rust crate Qrec builds with,
+  `qrec-<version>-vendored.tar.xz`, so that it builds with no network:
+  `cargo build --frozen --release` in its folder, with the packages README
+  lists for a source build. The `.sha256` file is its checksum, and
+  `packaging/source-tarball.sh` makes the same bytes again from the
+  release's tag in the dev shell (`packaging/README.md`).
 
 ### Changed
 

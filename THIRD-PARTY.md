@@ -21,6 +21,14 @@ together with ffmpeg, x264 and GStreamer's x264enc, which are under the
 GPL-2.0-or-later; its README (`packaging/appimage/README.md`) lists what it
 bundles, at which versions, and where their sources are.
 
+Qrec is built from the Rust crates in `Cargo.lock` (298 from crates.io in
+December 2026), each under its own license, which its `Cargo.toml` names:
+MIT or Apache-2.0 for most, and ISC, MPL-2.0, CC0-1.0, Unicode-3.0 or the
+Unlicense for a few (`cargo metadata` lists them). Those the binary needs
+on Linux are compiled into it. A release's source tarball,
+`qrec-<version>-vendored.tar.xz`, holds them all in `vendor/`, each crate
+with the license texts its package carries (`packaging/README.md`).
+
 ## Font sources
 
 The fonts in `data/fonts/` are upstream's variable fonts, unmodified, and
