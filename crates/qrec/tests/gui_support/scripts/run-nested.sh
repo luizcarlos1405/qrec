@@ -9,7 +9,8 @@
 # Tools come from PATH: run it inside the dev shell (sway, grim, wtype).
 # Never NVIDIA's render node (it hangs on the dev machine): gles2 runs
 # render on the first Intel or AMD node, chosen by PCI vendor (the node
-# numbers swap between boots), with Mesa's EGL pinned.
+# numbers swap between boots), with Mesa's EGL pinned: the dev shell's
+# Mesa (QREC_TEST_MESA), as the Rust harness's (G§8.4).
 #
 #   COMP=sway|cage|weston  WLR=gles2|pixman|vulkan (wlroots renderer)
 #   WESTON_RENDERER=gl|pixman|vulkan  OUT_SIZE=1600x1000  REFRESH=60
@@ -39,9 +40,15 @@ logdir=${LOGDIR:-$(cd "$here/../../../.." && pwd)/tmp/gui-shots/manual/logs}
 tag=${TAG:-$comp-$(date +%H%M%S)}
 mkdir -p "$logdir"
 
-# GPU pinning (A§8.10): Mesa EGL only, Intel Vulkan ICD only, Intel VA.
-export __EGL_VENDOR_LIBRARY_FILENAMES=/run/opengl-driver/share/glvnd/egl_vendor.d/50_mesa.json
-export VK_DRIVER_FILES=/run/opengl-driver/share/vulkan/icd.d/intel_icd.x86_64.json
+# GPU pinning (A§8.10): Mesa EGL only, Mesa's GBM backend only, Intel
+# Vulkan ICD only, Intel VA. The Mesa is the dev shell's (QREC_TEST_MESA:
+# the flake's nixpkgs, on the glibc its sway and GTK use); NixOS's
+# /run/opengl-driver only without it, since a process can't load a system
+# Mesa built on a newer glibc than its own (G§8.4).
+mesa=${QREC_TEST_MESA:-/run/opengl-driver}
+export __EGL_VENDOR_LIBRARY_FILENAMES=$mesa/share/glvnd/egl_vendor.d/50_mesa.json
+export GBM_BACKENDS_PATH=$mesa/lib/gbm
+export VK_DRIVER_FILES=$mesa/share/vulkan/icd.d/intel_icd.$(uname -m).json
 export VK_ICD_FILENAMES=$VK_DRIVER_FILES
 export LIBVA_DRIVER_NAME=iHD
 # The first Intel (0x8086) or AMD (0x1002) render node, by vendor.

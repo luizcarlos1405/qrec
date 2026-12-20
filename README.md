@@ -356,7 +356,8 @@ timing-sensitive ones run alone (`Options::exclusive`, G§8.4).
 
 The compositor renders with pixman by default (software: nothing opens a
 GPU node). `QREC_TEST_WLR=gles2` uses GL on the first Intel or AMD render
-node, never NVIDIA's (on the Xvfb, GL on llvmpipe), and `QREC_TEST_SCALE`
+node, never NVIDIA's (on the Xvfb, GL on llvmpipe), with the dev shell's
+own Mesa whatever the system's is (G§8.4), and `QREC_TEST_SCALE`
 sets the output's scale (1 or 2 on X11). The X11 cases start their own Xvfb
 (`-displayfd`, a display from 64 on) and never touch yours. With
 `QREC_GUI_PROBE=1` the window logs every main-loop stall over 50 ms and

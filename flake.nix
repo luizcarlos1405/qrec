@@ -194,6 +194,13 @@
             # The GUI's bundled fonts (the package installs them next to the
             # binary instead).
             export QREC_FONT_DIR=${qrecFonts pkgs}/share/qrec/fonts
+            # The Mesa the GUI tests draw with (docs/GUI.md G§8.4): this
+            # nixpkgs' own, on the glibc of the shell's sway, Xvfb and GTK.
+            # The harness pins EGL and GBM to it, never NVIDIA's. Not NixOS's
+            # /run/opengl-driver: once the system's nixpkgs is on a newer
+            # glibc than this one, no process of this shell can load the
+            # system's Mesa (Mesa 26.3.2 on glibc 2.44, against 2.42 here).
+            export QREC_TEST_MESA=${pkgs.mesa}
             # GSettings schemas and icon themes, as wrapGAppsHook4 does for
             # the package.
             export XDG_DATA_DIRS="''${GSETTINGS_SCHEMAS_PATH:-}:${pkgs.adwaita-icon-theme}/share:${pkgs.hicolor-icon-theme}/share:''${XDG_DATA_DIRS:-}"

@@ -13,8 +13,9 @@
 //!   px). Renderer: pixman by default, with the window drawing in software
 //!   (`GDK_DISABLE=gl,vulkan`: nothing opens a GPU node); `QREC_TEST_WLR=gles2`
 //!   renders on the first Intel or AMD render node, chosen by vendor (node
-//!   numbers swap between boots), and the window uses GL with Mesa's EGL
-//!   pinned. Never an NVIDIA node.
+//!   numbers swap between boots), and the window uses GL. Every GL path
+//!   loads the dev shell's own Mesa, EGL and GBM pinned to it ([`mesa`]).
+//!   Never an NVIDIA node.
 //!   Dropping it kills the window, sway and the bus (whole process groups,
 //!   by `kill(2)`), and each also dies with the test's thread
 //!   (`PR_SET_PDEATHSIG`), so a test binary killed by Ctrl-C or a runner's
@@ -59,7 +60,7 @@ pub mod x11;
 
 use std::cell::{Cell, RefCell};
 use std::collections::{BTreeMap, BTreeSet};
-use std::ffi::OsString;
+use std::ffi::{OsStr, OsString};
 use std::fs;
 use std::io::{BufRead, BufReader, Write};
 use std::os::unix::fs::FileTypeExt;
@@ -79,8 +80,66 @@ use serde_json::{Value, json};
 pub use pointer::VirtualPointer;
 pub use x11::X11Session;
 
-/// Mesa's EGL vendor file (A§8.10): glvnd never picks NVIDIA's.
-pub const MESA_EGL: &str = "/run/opengl-driver/share/glvnd/egl_vendor.d/50_mesa.json";
+/// The variable that names the harness's Mesa ([`mesa`]): a store path,
+/// set by the dev shell (`flake.nix`). `TestEnv` keeps it from what it
+/// starts, as every `QREC_*`: they get [`mesa_env`]'s variables instead.
+pub const TEST_MESA: &str = "QREC_TEST_MESA";
+
+/// The Mesa every GL path of the harness loads (G§8.4): sway's gles2
+/// renderer and the windows' GL. The dev shell's own (`QREC_TEST_MESA`:
+/// the flake's nixpkgs, built on the glibc its sway, Xvfb and GTK use),
+/// not NixOS's `/run/opengl-driver`: a process loads only a Mesa built on
+/// its own glibc or an older one, and the system's nixpkgs gets ahead of
+/// the flake's. The system's Mesa 26.3.2 on glibc 2.44 didn't load in the
+/// dev shell's 2.42 ("librt.so.1: undefined symbol: __pointer_chk_guard,
+/// version GLIBC_PRIVATE"): every GL window drew with Cairo and sway's
+/// gles2 renderer didn't start. `/run/opengl-driver` (same layout) only
+/// when the variable is unset: a dev env exported before it existed, or a
+/// run outside the dev shell.
+pub fn mesa() -> PathBuf {
+    mesa_at(std::env::var_os(TEST_MESA).as_deref())
+}
+
+/// [`mesa`] for a `QREC_TEST_MESA` value: the folder it names, which must
+/// be there (a store path garbage-collected since fails the case), else
+/// NixOS's system drivers.
+fn mesa_at(value: Option<&OsStr>) -> PathBuf {
+    match value {
+        Some(root) if !root.is_empty() => {
+            let root = PathBuf::from(root);
+            assert!(
+                root.is_dir(),
+                "{TEST_MESA}={}: no such folder; enter the dev shell again (G§8.4)",
+                root.display()
+            );
+            root
+        }
+        _ => PathBuf::from("/run/opengl-driver"),
+    }
+}
+
+/// The variables that pin a process's GL to [`mesa`] (A§8.10: never
+/// NVIDIA's): glvnd's EGL loads Mesa's vendor file alone
+/// (`__EGL_VENDOR_LIBRARY_FILENAMES`, never `10_nvidia.json`), and libgbm
+/// (wlroots' buffer allocator, and Mesa's EGL on its GBM platform) loads
+/// its backend from that Mesa's folder (`GBM_BACKENDS_PATH`): the dev
+/// shell's holds `dri_gbm.so` alone, and libgbm picks a backend by the
+/// render node's driver, so NVIDIA's never serves the Intel or AMD node.
+pub fn mesa_env() -> [(&'static str, OsString); 2] {
+    mesa_env_at(&mesa())
+}
+
+/// [`mesa_env`] for the Mesa at `mesa`.
+fn mesa_env_at(mesa: &Path) -> [(&'static str, OsString); 2] {
+    [
+        (
+            "__EGL_VENDOR_LIBRARY_FILENAMES",
+            mesa.join("share/glvnd/egl_vendor.d/50_mesa.json").into(),
+        ),
+        ("GBM_BACKENDS_PATH", mesa.join("lib/gbm").into()),
+    ]
+}
+
 /// How long one grim, wtype or swaymsg run may take.
 pub const TOOL_TIMEOUT: Duration = Duration::from_secs(10);
 /// How long a window may take to bind the seat's new keyboard and get its
@@ -471,7 +530,7 @@ impl Sway {
             Renderer::Gles2 => {
                 sway.env("WLR_RENDERER", "gles2")
                     .env("WLR_RENDER_DRM_DEVICE", gl_node())
-                    .env("__EGL_VENDOR_LIBRARY_FILENAMES", MESA_EGL);
+                    .envs(mesa_env());
             }
         }
         let sway = Group::spawn("sway", sway, &log("sway"));
@@ -633,8 +692,10 @@ impl Nested {
             ),
             ("QREC_GUI_TEST", "1".into()),
             ("QREC_FAKE_INVENTORY", "design".into()),
-            ("__EGL_VENDOR_LIBRARY_FILENAMES", MESA_EGL.into()),
         ]);
+        // A window's GL, if it draws with GL, goes through the harness's
+        // Mesa (under pixman it doesn't: the variables change nothing).
+        vars.extend(mesa_env());
         match (self.opts.renderer, &self.session) {
             // No GL at all: nothing opens a render node.
             (Renderer::Pixman, _) => vars.push(("GDK_DISABLE", "gl,vulkan".into())),
@@ -2106,6 +2167,68 @@ mod tests {
         assert_eq!(
             (x11.session, x11.logical()),
             (SessionKind::X11, (1366.0, 768.0))
+        );
+    }
+
+    /// `QREC_TEST_MESA` picks the Mesa every GL path loads: the folder it
+    /// names, else NixOS's system drivers (unset or empty); a folder that
+    /// isn't there fails the case. EGL's vendor file and GBM's backends are
+    /// that Mesa's.
+    #[test]
+    fn qrec_test_mesa_picks_the_mesa() {
+        let system = Path::new("/run/opengl-driver");
+        assert_eq!(mesa_at(None), system);
+        assert_eq!(mesa_at(Some(OsStr::new(""))), system);
+        let here = Path::new(env!("CARGO_MANIFEST_DIR"));
+        assert_eq!(mesa_at(Some(here.as_os_str())), here);
+        let caught = std::panic::catch_unwind(|| mesa_at(Some(OsStr::new("/nonexistent/mesa"))));
+        assert!(caught.is_err(), "a Mesa that isn't there fails the case");
+        assert_eq!(
+            mesa_env_at(Path::new("/m")),
+            [
+                (
+                    "__EGL_VENDOR_LIBRARY_FILENAMES",
+                    OsString::from("/m/share/glvnd/egl_vendor.d/50_mesa.json")
+                ),
+                ("GBM_BACKENDS_PATH", OsString::from("/m/lib/gbm")),
+            ]
+        );
+    }
+
+    /// The dev shell's Mesa holds what the variables name: a vendor file
+    /// whose library is its own `libEGL_mesa.so.0`, and its GBM backend,
+    /// with no NVIDIA one beside it. Outside the dev shell (no
+    /// `QREC_TEST_MESA`) there is nothing to check.
+    #[test]
+    fn the_dev_shells_mesa_has_its_egl_and_no_nvidia_gbm() {
+        let Some(root) = std::env::var_os(TEST_MESA).filter(|v| !v.is_empty()) else {
+            eprintln!("skipped: no {TEST_MESA} (outside the dev shell)");
+            return;
+        };
+        let root = mesa_at(Some(root.as_os_str()));
+        let [(_, vendor), (_, gbm)] = mesa_env_at(&root);
+        let (vendor, gbm) = (PathBuf::from(vendor), PathBuf::from(gbm));
+        let json: Value = serde_json::from_str(
+            &fs::read_to_string(&vendor).unwrap_or_else(|e| panic!("{}: {e}", vendor.display())),
+        )
+        .unwrap_or_else(|e| panic!("{}: {e}", vendor.display()));
+        let library = Path::new(json["ICD"]["library_path"].as_str().unwrap_or_default());
+        assert!(
+            library.ends_with("libEGL_mesa.so.0") && library.starts_with(&root),
+            "{} loads {}",
+            vendor.display(),
+            library.display()
+        );
+        let backends: Vec<String> = fs::read_dir(&gbm)
+            .unwrap_or_else(|e| panic!("{}: {e}", gbm.display()))
+            .flatten()
+            .map(|e| e.file_name().to_string_lossy().into_owned())
+            .collect();
+        assert!(
+            backends.iter().any(|b| b == "dri_gbm.so")
+                && !backends.iter().any(|b| b.contains("nvidia")),
+            "{}: {backends:?}",
+            gbm.display()
         );
     }
 

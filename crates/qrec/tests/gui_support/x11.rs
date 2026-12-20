@@ -22,8 +22,8 @@
 //!   bus, settings, design inventory and fake capture backend are the sway
 //!   session's. Xvfb has no GPU: pixman's runs draw with Cairo
 //!   (`GDK_DISABLE=gl,vulkan`), gles2's with GL on llvmpipe
-//!   (`LIBGL_ALWAYS_SOFTWARE=1`, Mesa's EGL pinned), never on a render
-//!   node.
+//!   (`LIBGL_ALWAYS_SOFTWARE=1`, EGL pinned to the harness's Mesa:
+//!   [`super::mesa`]), never on a render node.
 //! - Tools, each with a deadline and this display's variables only
 //!   ([`X11Session::tool`]): keys through `xdotool` (the suites' `wtype`
 //!   arguments translated: [`xdotool_keys`]), clicks through `xdotool

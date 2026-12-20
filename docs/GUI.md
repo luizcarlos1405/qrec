@@ -5712,10 +5712,10 @@ spike's `run-nested.sh`, copied to `gui_support/scripts/`):
     CI. `QREC_TEST_WLR=gles2` renders on
     `WLR_RENDER_DRM_DEVICE=<the first Intel or AMD render node>`, chosen
     by PCI vendor (`gui_support::gl_node`; the node numbers swap between
-    boots on the dev machine, NVIDIA's is never used), with Mesa's EGL
-    pinned (`__EGL_VENDOR_LIBRARY_FILENAMES`), and the client uses GSK GL:
-    the GL path (the header title's stray mark, G§3.14 fonts, only ever
-    showed there);
+    boots on the dev machine, NVIDIA's is never used), with EGL and GBM
+    pinned to the harness's Mesa (**Mesa**, below), and the client uses
+    GSK GL: the GL path (the header title's stray mark, G§3.14 fonts, only
+    ever showed there);
   - config: `output HEADLESS-1 mode --custom <1600·s>x<1000·s>@60Hz scale
     <s>` (`QREC_TEST_SCALE` = s, default 1: a 1600×1000 logical output at
     any scale; `Options::size(w, h)` for other logical sizes),
@@ -5760,7 +5760,8 @@ spike's `run-nested.sh`, copied to `gui_support/scripts/`):
     run), no Wayland display, and the sway session's bus, settings, design
     inventory and fake capture backend. Xvfb has no GPU: pixman's runs draw
     with Cairo (`GDK_DISABLE=gl,vulkan`), gles2's with GL on llvmpipe
-    (`LIBGL_ALWAYS_SOFTWARE=1`, Mesa's EGL pinned), never on a render node.
+    (`LIBGL_ALWAYS_SOFTWARE=1`, EGL pinned to the harness's Mesa, below),
+    never on a render node.
   - The helpers keep their names. `Nested::keys` turns the suites' `wtype`
     arguments into one `xdotool` run, each text a `type --args 1` (a bare
     `type` types the rest of the run, its keys and sleeps, as text), and
@@ -5780,6 +5781,49 @@ spike's `run-nested.sh`, copied to `gui_support/scripts/`):
     on X11 for now: the other suites click with the pointer, and their
     1600×1000 regions don't hold where the first window on a 1600×1000
     screen is 1440×900.
+- **Mesa** (`gui_support::mesa`). Every GL path of the harness (sway's
+  gles2 renderer, the windows' GL on sway, GL on llvmpipe on X11) loads
+  the dev shell's own Mesa: `QREC_TEST_MESA`, which `flake.nix` sets to
+  this nixpkgs' `mesa`, built on the glibc of the shell's sway, Xvfb and
+  GTK and of the Qrec it builds. Not NixOS's `/run/opengl-driver`: a
+  process loads only a Mesa built on its own glibc or an older one, and
+  the system's nixpkgs gets ahead of the flake's. On 2026-12-19 the dev
+  machine's Mesa 26.3.2 was built on glibc 2.44 and the shell's processes
+  ran on 2.42: glvnd couldn't load that Mesa's `libEGL_mesa.so.0`
+  ("librt.so.1: undefined symbol: __pointer_chk_guard, version
+  GLIBC_PRIVATE"), so `gui_x11`'s GL window drew with Cairo ("GL
+  unavailable: Failed to create EGL display") and sway's gles2 renderer
+  didn't start ("EGL_EXT_platform_base not supported").
+  - sway under gles2 and every window get
+    `__EGL_VENDOR_LIBRARY_FILENAMES=<mesa>/share/glvnd/egl_vendor.d/50_mesa.json`
+    (glvnd loads Mesa's EGL alone, never NVIDIA's `10_nvidia.json`) and
+    `GBM_BACKENDS_PATH=<mesa>/lib/gbm`: libgbm, which wlroots' buffer
+    allocator uses (and Mesa's EGL on its GBM platform), loads its backend
+    from the EGL's own Mesa. The dev shell's folder holds `dri_gbm.so`
+    alone, and libgbm picks a backend by the node's driver, so NVIDIA's
+    never serves the Intel node. `run-nested.sh` also points
+    `VK_DRIVER_FILES` and `VK_ICD_FILENAMES` at that Mesa's Intel driver.
+    The render node is still the first Intel or AMD one, by vendor.
+  - `TestEnv` keeps `QREC_TEST_MESA` from what it starts, as every
+    `QREC_*`. Unset (a dev env exported before it, a run outside the dev
+    shell), the harness falls back to `/run/opengl-driver`, which has the
+    same layout; set to a folder that isn't there (a store path garbage
+    collected since), the case fails: enter the dev shell again.
+    `gui_support`'s plain tests (in every suite's binary, not ignored)
+    check that rule (`qrec_test_mesa_picks_the_mesa`) and that the dev
+    shell's Mesa has a vendor file loading its own `libEGL_mesa.so.0` and
+    `dri_gbm.so` with no NVIDIA backend beside it
+    (`the_dev_shells_mesa_has_its_egl_and_no_nvidia_gbm`).
+  - Xvfb keeps its default DRI folder (`/run/opengl-driver/lib/dri`): its
+    GLX isn't on these paths, since GDK draws through EGL in the window.
+  - Measured with the change (2026-12-19, Mesa 26.1.8): `gui_x11`'s GL
+    window logs `renderer: GL (EGL, OpenGL ES 3.2): llvmpipe (LLVM 21.1.8,
+    256 bits); Mesa; OpenGL ES 3.2 Mesa 26.1.8`, gles2's S23 window `GL
+    (EGL, OpenGL ES 3.2): Mesa Intel(R) Graphics (ARL); Intel; …`;
+    `gui_audits`' GPU-opens case passes on gles2 (each traced start opens
+    the Intel render node alone), and a traced gles2 sway (`run-nested.sh`
+    with `STRACE=1`) opened only the Intel render node and the dev shell's
+    Mesa files (`gpu-opens.sh`: no NVIDIA touch).
 - **Client env.** The `TestEnv` vars (`HOME`, `XDG_*`,
   `QREC_RUNTIME_DIR`, `QREC_CAPTURE_BACKEND=fake`, `TZ=UTC0`: the fixture's
   recording times are UTC, so the bin's local HH:MM reads BRIEF's 14:31 …
@@ -5788,12 +5832,14 @@ spike's `run-nested.sh`, copied to `gui_support/scripts/`):
   `GSETTINGS_BACKEND=memory`; `GSETTINGS_SCHEMA_DIR` built like the spike;
   `GTK_A11Y=none` except for the a11y walk; a private `dbus-daemon` with no
   service activation; `QREC_GUI_TEST=1`; `QREC_FAKE_INVENTORY=design`;
-  Mesa's EGL vendor file; `QREC_FONT_DIR` passed through (`TestEnv` drops
-  `QREC_*`), and `QREC_GUI_TEST_FONT_RENDERING` when the test run has it
-  (`gui_support::FONT_RENDERING`, G§3.14; a case's own wins); under pixman
-  also `GDK_DISABLE=gl,vulkan`. `gui_text`'s GL case gives its windows
-  `GDK_DISABLE=vulkan`, `GSK_RENDERER=gl`, `LIBGL_ALWAYS_SOFTWARE=1`,
-  `GALLIUM_DRIVER=llvmpipe` and `LP_NUM_THREADS=2`: GSK's GL renderer on
+  the harness's Mesa (`__EGL_VENDOR_LIBRARY_FILENAMES` and
+  `GBM_BACKENDS_PATH`, **Mesa** above); `QREC_FONT_DIR` passed through
+  (`TestEnv` drops `QREC_*`), and `QREC_GUI_TEST_FONT_RENDERING` when the
+  test run has it (`gui_support::FONT_RENDERING`, G§3.14; a case's own
+  wins); under pixman also `GDK_DISABLE=gl,vulkan`. `gui_text`'s GL case
+  gives its windows `GDK_DISABLE=vulkan`, `GSK_RENDERER=gl`,
+  `LIBGL_ALWAYS_SOFTWARE=1`, `GALLIUM_DRIVER=llvmpipe` and
+  `LP_NUM_THREADS=2`: GSK's GL renderer on
   Mesa's llvmpipe, which opens no GPU node either (WP10 traced every open
   of 15 such runs: no device node under `/dev/dri` or `/dev/nvidia`, only
   listings of the `/dev/dri` folder, one a window by Qrec's own GPU facts,
