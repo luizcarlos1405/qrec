@@ -17,6 +17,7 @@ use std::time::{Duration, Instant, SystemTime};
 use qrec_core::error::NOT_MY_SWAMP;
 use qrec_core::keymap::{NIRI_SNIPPET, global_snippet};
 use qrec_core::platform::{Desktop, QREC};
+use qrec_shell::caps;
 use qrec_shell::gst_plugins;
 use qrec_shell::testkit::{
     MediaSpec, TestEnv, ffprobe, fixture, fixture_project, run_tool, write_project,
@@ -2546,6 +2547,27 @@ fn ffmpeg_on_path() -> PathBuf {
         .expect("ffmpeg on PATH")
 }
 
+/// Whether the ffmpeg on `PATH` has `encoder`: its `ffmpeg -encoders` read
+/// as Qrec reads it to pick an export's encoder (`caps::parse_encoders`,
+/// A§9.3). A list that can't be had or read fails the test rather than
+/// passing for an ffmpeg without the encoder.
+fn ffmpeg_lists_encoder(encoder: &str) -> bool {
+    let ffmpeg = ffmpeg_on_path();
+    let out = run_tool(
+        std::process::Command::new(&ffmpeg).args(["-hide_banner", "-encoders"]),
+        Duration::from_secs(30),
+    );
+    let encoders = caps::parse_encoders(&String::from_utf8_lossy(&out.stdout));
+    assert!(
+        out.status.success() && !encoders.is_empty(),
+        "`{} -encoders` listed no encoders ({}):\n{}",
+        ffmpeg.display(),
+        out.status,
+        out.stderr
+    );
+    encoders.contains(encoder)
+}
+
 /// SPEC §14, A§4.8: a missing tool is `missing_dependency` (exit 5) for
 /// every command that needs it, before anything is written.
 #[test]
@@ -2653,10 +2675,18 @@ fn doctor_report(out: &Out) -> Value {
 /// ffmpeg-full has both; the wrapper hides libx264): an MP4 export
 /// encodes with libopenh264 (A§9.3), every frame in Constrained Baseline,
 /// BT.709 limited range, no B-frames, and the doctor says libopenh264
-/// exports MP4. Without libopenh264 either, the export is
-/// `missing_dependency` naming both, before anything renders.
+/// exports MP4. It needs an ffmpeg with libopenh264: where the one on
+/// `PATH` lists none (Debian's, Ubuntu's and Arch's builds), it says so on
+/// stderr and checks nothing.
 #[test]
 fn an_mp4_export_without_libx264_encodes_with_openh264() {
+    if !ffmpeg_lists_encoder("libopenh264") {
+        eprintln!(
+            "skipped: {} has no libopenh264 encoder",
+            ffmpeg_on_path().display()
+        );
+        return;
+    }
     let env = TestEnv::new();
     let dir = project_with(&env, "openh264", &[video(30), video(30)]);
     let fedora = path_hiding_encoders(&env, "ffmpeg-free", &["libx264"]);
@@ -2768,14 +2798,16 @@ fn an_mp4_export_without_libx264_encodes_with_openh264() {
     );
     let off = report["featuresOff"].as_array().unwrap();
     assert!(off.iter().all(|f| f["feature"] != "export.mp4"), "{report}");
+}
 
-    // Neither: refused before anything renders.
-    let segments = || {
-        fs::read_dir(dir.join(".qrec/cache/segments"))
-            .unwrap()
-            .count()
-    };
-    let cached = segments();
+/// Without libx264 and libopenh264 (the wrapper hides both, whichever of
+/// them this ffmpeg has), an MP4 export is `missing_dependency` naming
+/// both, before anything renders (A§9.3). Any ffmpeg runs it, one without
+/// libopenh264 too.
+#[test]
+fn an_mp4_export_without_an_h264_encoder_is_a_missing_dependency() {
+    let env = TestEnv::new();
+    let dir = project_with(&env, "neither", &[video(30)]);
     let neither = path_hiding_encoders(&env, "no-h264", &["libx264", "libopenh264"]);
     let out = qrec_with(
         &env,
@@ -2790,7 +2822,8 @@ fn an_mp4_export_without_libx264_encodes_with_openh264() {
         error["message"],
         "ffmpeg has no libx264 or libopenh264 encoder"
     );
-    assert_eq!(segments(), cached, "nothing was rendered");
+    let rendered = fs::read_dir(dir.join(".qrec/cache/segments")).map_or(0, |d| d.count());
+    assert_eq!(rendered, 0, "nothing was rendered");
 }
 
 /// A GStreamer element that isn't installed is `missing_dependency` (exit
