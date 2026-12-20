@@ -2,6 +2,34 @@
 
 ## Unreleased
 
+Qrec on more Linux systems (issue #9): a .deb for Ubuntu 26.04 and Debian
+testing and packages in the AUR, both built with the distribution's own
+GTK, GStreamer and ffmpeg, a source tarball that builds with no network,
+and GStreamer's GPU-probing plugins kept away wherever they are installed.
+Qrec is now under the GPL.
+
+### Get it
+
+- **The AppImage**, `Qrec-0.3.0-x86_64.AppImage`: `chmod +x` it and run
+  it, on any x86_64 distribution. The `.sha256` file is its checksum, and
+  `.build.txt` lists what it was built from.
+- **The .deb**, `qrec_0.3.0-1_amd64.deb`, for Ubuntu 26.04 and newer and
+  Debian testing: `sudo apt install ./qrec_0.3.0-1_amd64.deb`. Its
+  `.sha256` and `.build.txt` are as the AppImage's.
+- **The AUR**, for Arch Linux: `paru -S qrec`, or `makepkg -si` in a clone
+  of `https://aur.archlinux.org/qrec.git`, builds this release on your
+  machine; `qrec-git` builds main.
+- **Nix**: `nix run github:luizcarlos1405/qrec/v0.3.0`, or
+  `nix profile install github:luizcarlos1405/qrec/v0.3.0`. In a NixOS
+  flake, the input is `qrec.url = "github:luizcarlos1405/qrec/v0.3.0";`.
+  When your system's nixpkgs is newer than Qrec's, also add
+  `inputs.qrec.inputs.nixpkgs.follows = "nixpkgs";`, or the window may
+  draw in software (README, With Nix).
+- **The source**, `qrec-0.3.0-vendored.tar.xz`, with every crate Qrec
+  builds with: `cargo build --frozen --release` in its folder, with the
+  packages the README's "From source" lists. The `.sha256` file is its
+  checksum.
+
 ### New
 
 - **A .deb for Ubuntu 26.04 and newer and Debian testing**,
