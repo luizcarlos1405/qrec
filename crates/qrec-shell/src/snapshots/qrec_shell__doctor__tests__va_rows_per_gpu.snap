@@ -25,7 +25,7 @@ VA-API render nodes: /dev/dri/renderD128 (Intel 0x0416)
 
 === Tiger Lake without a VA driver, Debian
 optional gst.vah264enc: no VA-API H.264 encoder: recordings use x264 on the CPU
-  → install Intel's iHD VA-API driver (chips older than Broadwell need the i965 one instead) with apt; if GStreamer still has no VA encoder: install GStreamer's VA plugin (upstream gst-plugins-bad) with apt
+  → install Intel's iHD VA-API driver (chips older than Broadwell need the i965 one instead) with apt; if GStreamer still has no VA encoder: sudo apt install gstreamer1.0-plugins-bad
 optional vaapi: /dev/dri/renderD128 (Intel, auto) · LIBVA_DRIVER_NAME=iHD · ffmpeg h264_vaapi failed · iHD isn't installed
   → install Intel's iHD VA-API driver (chips older than Broadwell need the i965 one instead) with apt; exports use libx264 meanwhile
 VA-API render nodes: /dev/dri/renderD128 (Intel 0x9a49)
@@ -34,7 +34,7 @@ VA-API render nodes: /dev/dri/renderD128 (Intel 0x9a49)
 
 === Tiger Lake without a VA driver, the window's doctor (unprobed)
 optional gst.vah264enc: no VA-API H.264 encoder: recordings use x264 on the CPU
-  → install Intel's iHD VA-API driver (chips older than Broadwell need the i965 one instead) with apt; if GStreamer still has no VA encoder: install GStreamer's VA plugin (upstream gst-plugins-bad) with apt
+  → install Intel's iHD VA-API driver (chips older than Broadwell need the i965 one instead) with apt; if GStreamer still has no VA encoder: sudo apt install gstreamer1.0-plugins-bad
 optional vaapi: /dev/dri/renderD128 (Intel, auto) · LIBVA_DRIVER_NAME=iHD · iHD isn't installed
   → install Intel's iHD VA-API driver (chips older than Broadwell need the i965 one instead) with apt; exports use libx264 meanwhile
 VA-API render nodes: /dev/dri/renderD128 (Intel 0x9a49)
@@ -48,7 +48,7 @@ VA-API render nodes: /dev/dri/renderD128 (Intel 0x22b0)
 
 === Kaby Lake whose free iHD encodes nothing, i965 exports, Ubuntu
 optional gst.vah264enc: no VA-API H.264 encoder: recordings use x264 on the CPU
-  → install Intel's iHD VA-API driver (chips older than Broadwell need the i965 one instead) with apt; if GStreamer still has no VA encoder: install GStreamer's VA plugin (upstream gst-plugins-bad) with apt
+  → install Intel's iHD VA-API driver (chips older than Broadwell need the i965 one instead) with apt; if GStreamer still has no VA encoder: sudo apt install gstreamer1.0-plugins-bad
 ok vaapi: /dev/dri/renderD128 (Intel, auto) · LIBVA_DRIVER_NAME=iHD · ffmpeg h264_vaapi works with i965, which exports load (iHD fails)
 VA-API render nodes: /dev/dri/renderD128 (Intel 0x5916)
   libva driver iHD: /usr/lib/x86_64-linux-gnu/dri/iHD_drv_video.so
@@ -56,7 +56,7 @@ VA-API render nodes: /dev/dri/renderD128 (Intel 0x5916)
 
 === Kaby Lake with only i965, Debian
 optional gst.vah264enc: GStreamer's VA plugin doesn't encode with i965: recordings use x264 on the CPU
-  → install Intel's iHD VA-API driver (chips older than Broadwell need the i965 one instead) with apt; if GStreamer still has no VA encoder: install GStreamer's VA plugin (upstream gst-plugins-bad) with apt
+  → install Intel's iHD VA-API driver (chips older than Broadwell need the i965 one instead) with apt; if GStreamer still has no VA encoder: sudo apt install gstreamer1.0-plugins-bad
 ok vaapi: /dev/dri/renderD128 (Intel, auto) · LIBVA_DRIVER_NAME=i965 · ffmpeg h264_vaapi works
 VA-API render nodes: /dev/dri/renderD128 (Intel 0x5916)
   libva driver i965: /usr/lib/x86_64-linux-gnu/dri/i965_drv_video.so

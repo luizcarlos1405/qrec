@@ -3,7 +3,8 @@
 //! Fixtures are generated in a temp project dir: 320×180 H.264 in Matroska
 //! (no B-frames, a keyframe per second, like the recorder) at 30 or
 //! 30000/1001 fps, whose frames show their own index as binary bars, and
-//! FLAC tracks with 1 kHz tone bursts at known file times. The project's
+//! FLAC tracks with 1 kHz tone bursts at known file times (in the
+//! recorder's 4608-sample frames, whatever ffmpeg's default). The project's
 //! streams start 0, +41 ms and −20 ms after T0 (audio +3 ms with a +20 ms
 //! sync offset, and −20 ms). Every planned argv runs verbatim with the
 //! project dir as cwd, then:
@@ -21,8 +22,10 @@
 //! - a split timeline plans and renders byte-identical segments;
 //! - frame saves are sRGB PNGs of the same pixels, and colours are BT.709.
 //!
-//! Needs `ffmpeg`/`ffprobe` 8.x with libx264, libvpx-vp9, libsvtav1, aac and
-//! libopus on `PATH` (the Nix dev shell). Uses only std and `qrec-core`.
+//! Needs `ffmpeg`/`ffprobe` 8.x or 9.x with libx264, libvpx-vp9, libsvtav1,
+//! aac and libopus on `PATH` (the Nix dev shell; packaging/distros/check.sh
+//! runs it with Arch's, Debian testing's and Ubuntu 26.04's). Uses only std
+//! and `qrec-core`.
 
 use std::collections::BTreeMap;
 use std::fs::{self, File};
@@ -32,6 +35,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::thread;
 use std::time::{Duration, Instant};
 
+use qrec_core::capture_plan::FLAC_BLOCK_SAMPLES;
 use qrec_core::config::UserConfig;
 use qrec_core::ctx::{Ctx, Facts};
 use qrec_core::export_plan::{ExportOptions, SEGMENTS_DIR, plan_export, render_units};
@@ -465,7 +469,13 @@ fn make_video(dir: &Path, file: &str, fps: Fps) {
 }
 
 /// 1 kHz bursts at half scale (each starts at a whole millisecond, so at
-/// phase 0), digital silence elsewhere; FLAC 16-bit in Matroska.
+/// phase 0), digital silence elsewhere; FLAC 16-bit in Matroska, in frames
+/// of the recorder's block size (`FLAC_BLOCK_SAMPLES`, 96 ms), not
+/// ffmpeg's default: ffmpeg 9 makes 1024-sample frames, whose times
+/// Matroska rounds to the millisecond. After a seek such frames' times are
+/// a fraction of a millisecond off their samples: `afade`, which places a
+/// fade by its frames' times, jumps (8 samples, 160 into a cut's fade-in),
+/// and the stitch's Opus packets come 19 or 21 ms apart.
 fn make_audio(dir: &Path, file: &str, track: &TrackFx) {
     let gates: Vec<String> = track
         .bursts_ms
@@ -485,7 +495,7 @@ fn make_audio(dir: &Path, file: &str, track: &TrackFx) {
     #[rustfmt::skip]
     ffmpeg(dir, &[
         "-filter_complex", &graph, "-map", "[a]",
-        "-c:a", "flac", "-sample_fmt", "s16",
+        "-c:a", "flac", "-sample_fmt", "s16", "-frame_size", &FLAC_BLOCK_SAMPLES.to_string(),
         "-f", "matroska", &format!("file:{file}"),
     ]);
 }

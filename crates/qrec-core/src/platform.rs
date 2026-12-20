@@ -696,11 +696,10 @@ impl Hint {
 /// and the desktop (an X11 session needs none); the sound server and the
 /// PipeWire daemon are started, not installed, and RandR comes with the X
 /// server. Package names are the ones the distributions' repositories list
-/// (checked against their package lists, October 2026); a family whose
-/// name for it isn't known gets the sentence. Inside an AppImage only the
-/// host's parts (the portal, the sound server, the PipeWire daemon, the X
-/// server) get those hints; everything else comes with it
-/// ([`bundled_hint`]).
+/// ([`known_packages`]); a family whose name for it isn't known gets the
+/// sentence. Inside an AppImage only the host's parts (the portal, the
+/// sound server, the PipeWire daemon, the X server) get those hints;
+/// everything else comes with it ([`bundled_hint`]).
 pub fn install_hint(need: Need, platform: &HostPlatform) -> Hint {
     let family = platform.distro;
     match need {
@@ -789,10 +788,15 @@ struct Known {
 
 const RPM_FUSION: &str = "it comes from RPM Fusion: enable that repository first";
 
-/// The packages each family names a need with, where they are known: the
-/// distributions' package lists (Debian 13, Ubuntu 26.04, Fedora 44, Arch,
-/// Tumbleweed) and Fedora's codec situation (RPM Fusion). Every other
-/// pair is `None`: the generic sentence.
+/// The packages each family names a need with, where they are known; every
+/// other pair is `None`: the generic sentence. Debian's, Ubuntu's and
+/// Arch's are packages of the run list README's source build installs
+/// there (`packaging/distros/{apt,arch}-run.txt`; qrec-gui's
+/// `package_data` checks it), and CI asks Debian testing, Ubuntu 26.04 and
+/// Arch, in containers, whether each exists and ships what its need is
+/// about (`packaging/distros/check.sh`, A§11). Fedora's and Tumbleweed's
+/// are from their package lists (Fedora 44, October 2026), with Fedora's
+/// codec situation (RPM Fusion).
 fn known_packages(need: Need, family: DistroFamily) -> Option<Known> {
     use DistroFamily::{Arch, Debian, Fedora, Suse, Ubuntu};
     let known = |packages, note| {
@@ -803,13 +807,18 @@ fn known_packages(need: Need, family: DistroFamily) -> Option<Known> {
         })
     };
     match (need, family) {
-        (Need::GstGtk4, Debian | Ubuntu) => known(&["gstreamer1.0-gtk4"], None),
-        (Need::GstGtk4, Fedora) => known(&["gstreamer1-plugin-gtk4"], None),
-        (Need::GstGtk4, Arch) => known(&["gst-plugin-gtk4"], None),
-        (Need::GstPipewire, Debian | Ubuntu) => known(&["gstreamer1.0-pipewire"], None),
-        (Need::GstPipewire, Fedora) => known(&["pipewire-gstreamer"], None),
-        (Need::GstPipewire, Arch) => known(&["gst-plugin-pipewire"], None),
-        (Need::GstPipewire, Suse) => known(&["gstreamer-plugin-pipewire"], None),
+        (Need::Ges, Debian | Ubuntu) => known(&["libges-1.0-0"], None),
+        (Need::Ges, Arch) => known(&["gst-editing-services"], None),
+        (Need::GstPluginsBase, Debian | Ubuntu) => known(&["gstreamer1.0-plugins-base"], None),
+        // Every plugin Qrec loads from the base set is in Arch's -libs
+        // package; gst-plugins-base adds others (ALSA, Ogg, Theora, ...).
+        (Need::GstPluginsBase, Arch) => known(&["gst-plugins-base-libs"], None),
+        (Need::GstPluginsGood, Debian | Ubuntu) => known(&["gstreamer1.0-plugins-good"], None),
+        (Need::GstPluginsGood, Arch) => known(&["gst-plugins-good"], None),
+        (Need::GstPluginsBad, Debian | Ubuntu) => known(&["gstreamer1.0-plugins-bad"], None),
+        // h264parse is in Arch's -libs package, which gst-plugins-bad needs.
+        (Need::GstPluginsBad, Arch) => known(&["gst-plugins-bad-libs"], None),
+        (Need::GstX264, Debian | Ubuntu) => known(&["gstreamer1.0-plugins-ugly"], None),
         (Need::GstX264, Fedora) => known(
             &["gstreamer1-plugins-ugly"],
             Some(
@@ -818,17 +827,26 @@ fn known_packages(need: Need, family: DistroFamily) -> Option<Known> {
             ),
         ),
         (Need::GstX264, Arch) => known(&["gst-plugins-ugly"], None),
+        (Need::GstOpenH264, Debian | Ubuntu) => known(&["gstreamer1.0-plugins-bad"], None),
         (Need::GstOpenH264, Fedora) => known(&["gstreamer1-plugin-openh264"], None),
+        (Need::GstH264Decoder, Debian | Ubuntu) => known(&["gstreamer1.0-libav"], None),
         (Need::GstH264Decoder, Fedora) => known(
             &["gstreamer1-plugin-openh264"],
             Some("OpenH264 may not decode High-profile takes"),
         ),
         (Need::GstH264Decoder, Arch) => known(&["gst-libav"], None),
-        (Need::GstPluginsBase, Arch) => known(&["gst-plugins-base"], None),
-        (Need::GstPluginsGood, Arch) => known(&["gst-plugins-good"], None),
-        (Need::GstPluginsBad, Arch) => known(&["gst-plugins-bad"], None),
+        (Need::GstGtk4, Debian | Ubuntu) => known(&["gstreamer1.0-gtk4"], None),
+        (Need::GstGtk4, Fedora) => known(&["gstreamer1-plugin-gtk4"], None),
+        (Need::GstGtk4, Arch) => known(&["gst-plugin-gtk4"], None),
+        (Need::GstPipewire, Debian | Ubuntu) => known(&["gstreamer1.0-pipewire"], None),
+        (Need::GstPipewire, Fedora) => known(&["pipewire-gstreamer"], None),
+        (Need::GstPipewire, Arch) => known(&["gst-plugin-pipewire"], None),
+        (Need::GstPipewire, Suse) => known(&["gstreamer-plugin-pipewire"], None),
+        // gstreamer1.0-plugins-bad brings the VA plugin on both: Debian's
+        // holds it, Ubuntu's depends on gstreamer1.0-plugins-extra, which
+        // holds it.
+        (Need::GstVa, Debian | Ubuntu) => known(&["gstreamer1.0-plugins-bad"], None),
         (Need::GstVa, Arch) => known(&["gst-plugin-va"], None),
-        (Need::Ges, Arch) => known(&["gst-editing-services"], None),
         (Need::Ffmpeg, Debian | Ubuntu | Arch | Suse) => known(&["ffmpeg"], None),
         (Need::Ffmpeg, Fedora) => known(
             &["ffmpeg-free"],
@@ -842,6 +860,10 @@ fn known_packages(need: Need, family: DistroFamily) -> Option<Known> {
             command: Some("sudo dnf swap ffmpeg-free ffmpeg --allowerasing"),
             note: Some(RPM_FUSION),
         }),
+        (Need::Pactl, Debian | Ubuntu) => known(&["pulseaudio-utils"], None),
+        // Arch's pactl comes with the client library, PulseAudio's and
+        // PipeWire's alike.
+        (Need::Pactl, Arch) => known(&["libpulse"], None),
         (Need::VaDriver(VaGpu::Intel), Fedora) => known(
             &["intel-media-driver"],
             Some(
@@ -1512,6 +1534,26 @@ mod tests {
         assert_eq!(
             gtk4(DistroFamily::Arch).command.as_deref(),
             Some("sudo pacman -S gst-plugin-gtk4")
+        );
+        // Debian's, Ubuntu's and Arch's are their run lists' packages: the
+        // VA plugin comes with -bad on Debian and Ubuntu; on Arch, pactl
+        // with libpulse and h264parse with gst-plugins-bad-libs.
+        let command = |need, family| install_hint(need, &wayland(family)).command;
+        assert_eq!(
+            command(Need::GstX264, DistroFamily::Debian).as_deref(),
+            Some("sudo apt install gstreamer1.0-plugins-ugly")
+        );
+        assert_eq!(
+            command(Need::GstVa, DistroFamily::Ubuntu).as_deref(),
+            Some("sudo apt install gstreamer1.0-plugins-bad")
+        );
+        assert_eq!(
+            command(Need::Pactl, DistroFamily::Arch).as_deref(),
+            Some("sudo pacman -S libpulse")
+        );
+        assert_eq!(
+            command(Need::GstPluginsBad, DistroFamily::Arch).as_deref(),
+            Some("sudo pacman -S gst-plugins-bad-libs")
         );
         // openSUSE's name isn't known: the sentence, with zypper.
         let suse = gtk4(DistroFamily::Suse);

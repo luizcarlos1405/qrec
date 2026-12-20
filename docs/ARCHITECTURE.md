@@ -3065,10 +3065,15 @@ vendor and generation: iHD, i965, Mesa). Inside a Nix shell
 (`IN_NIX_SHELL`) what Qrec's flake ships is `nix develop`; on NixOS it is
 the Qrec Nix package, with its attribute; elsewhere it is the family's
 packages with `sudo apt install`, `sudo dnf install`, `sudo pacman -S` or
-`sudo zypper install` where their names are known (the distributions'
-package lists, October 2026: Debian 13, Ubuntu 26.04, Fedora 44, Arch,
-Tumbleweed), else a sentence naming what to install, upstream's names
-marked as upstream, and the family's package manager. Inside an AppImage
+`sudo zypper install` where their names are known, else a sentence naming
+what to install, upstream's names marked as upstream, and the family's
+package manager. Debian's, Ubuntu's and Arch's names are packages of
+their run lists (`packaging/distros/{apt,arch}-run.txt`, which README's
+source build installs; `package_data` checks it), and
+`packaging/distros/check.sh` asks Debian testing's, Ubuntu 26.04's and
+Arch's package managers whether each exists and ships the plugin or
+program it is named for (A§11); Fedora's and Tumbleweed's come from their
+package lists (October 2026, Fedora 44). Inside an AppImage
 only the host's parts keep those hints (the portal, the sound server, the
 PipeWire daemon, the X server): what it bundles (GStreamer and its plugins,
 GES, ffmpeg and its encoders, pactl, the VA-API drivers) needs no package,
@@ -3772,6 +3777,7 @@ there. `Runtime::saved_scenes` is the copy the views read.
 | View models | `insta` per `view` module over `testkit::design_state()` and its owner's variants (docs/GUI.md G§8.1) |
 | GUI | GTK-free logic as unit tests in `qrec-gui` (G§8.2), and its `tests/resources_fresh.rs` (the compiled GResource is `resources/` byte for byte: `build.rs` reruns only on a newer mtime, G§3.14); the nested suites in `crates/qrec/tests/gui_*.rs` (`gui_shell`, `gui_smoke`, `gui_chrome`, `gui_timeline`, `gui_stage`, `gui_panel`, `gui_bin_export`, `gui_live`, `gui_themes`, `gui_a11y`, `gui_audits`, `gui_text`, `gui_blocking`, `gui_overlays`, `gui_picker`, `gui_x11`; `-- --ignored`): the window in a headless sway on the design fixture, on pixman or gles2 (`QREC_TEST_WLR`), at any scale (`QREC_TEST_SCALE`), or on X11 on a private Xvfb (`QREC_TEST_DISPLAY=x11`; `gui_x11` always, at scale 1 or 2), probed through its test channel and shot against the frames, failing on any GLib or GTK critical; the end-to-end smoke with the main-loop probe (docs/GUI.md G§8.4–G§8.6) |
 | X11 | `crates/qrec/tests/x11.rs` (ignored: it starts an X server): the binary with the real backend on a private Xvfb split into two RandR monitors (`VIRT-L`, `VIRT-R`), no session bus and a `niri` that tells when it runs: `sources list`, `scene layer add screen`, `doctor`, a 3 s take of one monitor (its size, rate, square pixels, no pixel of the other) and takes that lose their monitor mid-take (A§8.11) |
+| Distributions | `packaging/distros/check.sh` (packaging/distros/README.md; CI's `distros.yml`, weekly and on a change to what it checks): in Arch, Debian testing and Ubuntu 26.04 containers, the build and run lists of `packaging/distros/`, `cargo build --release --locked`, the binary and `data/install.sh`'s files under `/usr/local`, `qrec --version`, the doctor without a display or a sound server (screens and audio off, no required check failed, the CPU's recording and export checks passed, pactl failing only to reach the sound server, GStreamer scanning the distribution's plugins without the GPU probers), the CLI's headless tests (`parse`, `exec`, `cli`, `preview`, `plans_ffmpeg`, `package_data`) on one plugin folder without the probers and one registry, and `cli.rs`'s ignored `the_doctors_hints_name_packages_this_distribution_has` (each package the hints name exists and ships what it is named for); then a fresh container with the run list alone: `ldd`, `--version` and the doctor |
 
 **`qrec_core::testkit`** (feature `testkit`, also under `cfg(test)`; pure):
 `ctx(now, entropy)`, `ProjectBuilder` (`.canvas()`, `.screen_layer()`,

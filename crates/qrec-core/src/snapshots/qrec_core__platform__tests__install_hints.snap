@@ -16,8 +16,8 @@ Gstreamer
   nix shell $ nix develop · the flake provides gstreamer
   appimage  the AppImage bundles it, so this copy may be damaged: download the AppImage again
 Ges
-  debian    install GStreamer Editing Services (upstream gst-editing-services) with apt
-  ubuntu    install GStreamer Editing Services (upstream gst-editing-services) with apt
+  debian    $ sudo apt install libges-1.0-0 · [libges-1.0-0]
+  ubuntu    $ sudo apt install libges-1.0-0 · [libges-1.0-0]
   fedora    install GStreamer Editing Services (upstream gst-editing-services) with dnf
   arch      $ sudo pacman -S gst-editing-services · [gst-editing-services]
   suse      install GStreamer Editing Services (upstream gst-editing-services) with zypper
@@ -29,10 +29,10 @@ Ges
   nix shell $ nix develop · the flake provides gst-editing-services
   appimage  the AppImage bundles it, so this copy may be damaged: download the AppImage again
 GstPluginsBase
-  debian    install GStreamer's base plugins (upstream gst-plugins-base) with apt
-  ubuntu    install GStreamer's base plugins (upstream gst-plugins-base) with apt
+  debian    $ sudo apt install gstreamer1.0-plugins-base · [gstreamer1.0-plugins-base]
+  ubuntu    $ sudo apt install gstreamer1.0-plugins-base · [gstreamer1.0-plugins-base]
   fedora    install GStreamer's base plugins (upstream gst-plugins-base) with dnf
-  arch      $ sudo pacman -S gst-plugins-base · [gst-plugins-base]
+  arch      $ sudo pacman -S gst-plugins-base-libs · [gst-plugins-base-libs]
   suse      install GStreamer's base plugins (upstream gst-plugins-base) with zypper
   nixos     run qrec from its Nix package, which ships gst_all_1.gst-plugins-base · [gst_all_1.gst-plugins-base]
   alpine    install GStreamer's base plugins (upstream gst-plugins-base) with apk
@@ -42,8 +42,8 @@ GstPluginsBase
   nix shell $ nix develop · the flake provides gst-plugins-base
   appimage  the AppImage bundles it, so this copy may be damaged: download the AppImage again
 GstPluginsGood
-  debian    install GStreamer's good plugins (upstream gst-plugins-good) with apt
-  ubuntu    install GStreamer's good plugins (upstream gst-plugins-good) with apt
+  debian    $ sudo apt install gstreamer1.0-plugins-good · [gstreamer1.0-plugins-good]
+  ubuntu    $ sudo apt install gstreamer1.0-plugins-good · [gstreamer1.0-plugins-good]
   fedora    install GStreamer's good plugins (upstream gst-plugins-good) with dnf
   arch      $ sudo pacman -S gst-plugins-good · [gst-plugins-good]
   suse      install GStreamer's good plugins (upstream gst-plugins-good) with zypper
@@ -55,10 +55,10 @@ GstPluginsGood
   nix shell $ nix develop · the flake provides gst-plugins-good
   appimage  the AppImage bundles it, so this copy may be damaged: download the AppImage again
 GstPluginsBad
-  debian    install GStreamer's bad plugins (upstream gst-plugins-bad) with apt
-  ubuntu    install GStreamer's bad plugins (upstream gst-plugins-bad) with apt
+  debian    $ sudo apt install gstreamer1.0-plugins-bad · [gstreamer1.0-plugins-bad]
+  ubuntu    $ sudo apt install gstreamer1.0-plugins-bad · [gstreamer1.0-plugins-bad]
   fedora    install GStreamer's bad plugins (upstream gst-plugins-bad) with dnf
-  arch      $ sudo pacman -S gst-plugins-bad · [gst-plugins-bad]
+  arch      $ sudo pacman -S gst-plugins-bad-libs · [gst-plugins-bad-libs]
   suse      install GStreamer's bad plugins (upstream gst-plugins-bad) with zypper
   nixos     run qrec from its Nix package, which ships gst_all_1.gst-plugins-bad · [gst_all_1.gst-plugins-bad]
   alpine    install GStreamer's bad plugins (upstream gst-plugins-bad) with apk
@@ -68,8 +68,8 @@ GstPluginsBad
   nix shell $ nix develop · the flake provides gst-plugins-bad
   appimage  the AppImage bundles it, so this copy may be damaged: download the AppImage again
 GstX264
-  debian    install GStreamer's x264enc (upstream gst-plugins-ugly) with apt
-  ubuntu    install GStreamer's x264enc (upstream gst-plugins-ugly) with apt
+  debian    $ sudo apt install gstreamer1.0-plugins-ugly · [gstreamer1.0-plugins-ugly]
+  ubuntu    $ sudo apt install gstreamer1.0-plugins-ugly · [gstreamer1.0-plugins-ugly]
   fedora    $ sudo dnf install gstreamer1-plugins-ugly · it comes from RPM Fusion, since Fedora's own plugins have no x264enc: enable that repository first · [gstreamer1-plugins-ugly]
   arch      $ sudo pacman -S gst-plugins-ugly · [gst-plugins-ugly]
   suse      install GStreamer's x264enc (upstream gst-plugins-ugly) with zypper
@@ -81,8 +81,8 @@ GstX264
   nix shell $ nix develop · the flake provides gst-plugins-ugly
   appimage  the AppImage bundles it, so this copy may be damaged: download the AppImage again
 GstOpenH264
-  debian    install GStreamer's openh264enc (upstream gst-plugins-bad, built with OpenH264) with apt
-  ubuntu    install GStreamer's openh264enc (upstream gst-plugins-bad, built with OpenH264) with apt
+  debian    $ sudo apt install gstreamer1.0-plugins-bad · [gstreamer1.0-plugins-bad]
+  ubuntu    $ sudo apt install gstreamer1.0-plugins-bad · [gstreamer1.0-plugins-bad]
   fedora    $ sudo dnf install gstreamer1-plugin-openh264 · [gstreamer1-plugin-openh264]
   arch      install GStreamer's openh264enc (upstream gst-plugins-bad, built with OpenH264) with pacman
   suse      install GStreamer's openh264enc (upstream gst-plugins-bad, built with OpenH264) with zypper
@@ -94,8 +94,8 @@ GstOpenH264
   nix shell $ nix develop · the flake provides gst-plugins-bad
   appimage  the AppImage bundles it, so this copy may be damaged: download the AppImage again
 GstH264Decoder
-  debian    install GStreamer's libav plugin, avdec_h264 (upstream gst-libav) with apt
-  ubuntu    install GStreamer's libav plugin, avdec_h264 (upstream gst-libav) with apt
+  debian    $ sudo apt install gstreamer1.0-libav · [gstreamer1.0-libav]
+  ubuntu    $ sudo apt install gstreamer1.0-libav · [gstreamer1.0-libav]
   fedora    $ sudo dnf install gstreamer1-plugin-openh264 · OpenH264 may not decode High-profile takes · [gstreamer1-plugin-openh264]
   arch      $ sudo pacman -S gst-libav · [gst-libav]
   suse      install GStreamer's libav plugin, avdec_h264 (upstream gst-libav) with zypper
@@ -133,8 +133,8 @@ GstPipewire
   nix shell $ nix develop · the flake provides pipewire
   appimage  the AppImage bundles it, so this copy may be damaged: download the AppImage again
 GstVa
-  debian    install GStreamer's VA plugin (upstream gst-plugins-bad) with apt
-  ubuntu    install GStreamer's VA plugin (upstream gst-plugins-bad) with apt
+  debian    $ sudo apt install gstreamer1.0-plugins-bad · [gstreamer1.0-plugins-bad]
+  ubuntu    $ sudo apt install gstreamer1.0-plugins-bad · [gstreamer1.0-plugins-bad]
   fedora    install GStreamer's VA plugin (upstream gst-plugins-bad) with dnf
   arch      $ sudo pacman -S gst-plugin-va · [gst-plugin-va]
   suse      install GStreamer's VA plugin (upstream gst-plugins-bad) with zypper
@@ -172,10 +172,10 @@ FullFfmpeg
   nix shell $ nix develop · the flake provides ffmpeg-full
   appimage  the AppImage bundles it, so this copy may be damaged: download the AppImage again
 Pactl
-  debian    install the PulseAudio client tools (pactl) 16 or newer with apt
-  ubuntu    install the PulseAudio client tools (pactl) 16 or newer with apt
+  debian    $ sudo apt install pulseaudio-utils · [pulseaudio-utils]
+  ubuntu    $ sudo apt install pulseaudio-utils · [pulseaudio-utils]
   fedora    install the PulseAudio client tools (pactl) 16 or newer with dnf
-  arch      install the PulseAudio client tools (pactl) 16 or newer with pacman
+  arch      $ sudo pacman -S libpulse · [libpulse]
   suse      install the PulseAudio client tools (pactl) 16 or newer with zypper
   nixos     run qrec from its Nix package, which ships pulseaudio · [pulseaudio]
   alpine    install the PulseAudio client tools (pactl) 16 or newer with apk

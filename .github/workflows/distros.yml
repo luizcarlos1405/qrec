@@ -1,0 +1,125 @@
+# Builds Qrec from source on Arch, Debian testing and Ubuntu 26.04 with the
+# packages of packaging/distros/*.txt, installs it under /usr/local, runs its
+# doctor and the CLI's headless tests there, checks that the doctor's hints
+# name packages those distributions have, and runs Qrec with the run list
+# alone (packaging/distros/check.sh; packaging/distros/README.md). Arch and
+# Debian testing change every day, so it also runs every Monday. No release
+# waits for it.
+name: Distributions
+
+on:
+  push:
+    branches: [main, distribution-work]
+    paths:
+      # The lists and the script; the data install.sh installs.
+      - "packaging/distros/**"
+      - "data/**"
+      # What the build asks of a distribution: the dependencies and their
+      # features (GTK's, GStreamer's and libadwaita's versions), the Rust
+      # version and the release profile, and the GUI's build script, which
+      # runs glib-compile-resources.
+      - "Cargo.toml"
+      - "Cargo.lock"
+      - "crates/*/Cargo.toml"
+      - "crates/qrec-gui/build.rs"
+      # What the checks read: the doctor's hints, the doctor's checks and
+      # its pactl detail, and the GPU probers' list (DENIED).
+      - "crates/qrec-core/src/platform.rs"
+      - "crates/qrec-shell/src/doctor.rs"
+      - "crates/qrec-shell/src/gst_plugins.rs"
+      # The tests that run every export and frame plan through each
+      # distribution's ffmpeg, and those planners.
+      - "crates/qrec-shell/tests/plans_ffmpeg.rs"
+      - "crates/qrec-core/src/export_plan.rs"
+      - "crates/qrec-core/src/frame_plan.rs"
+      - ".github/workflows/distros.yml"
+  pull_request:
+    # push's paths.
+    paths:
+      - "packaging/distros/**"
+      - "data/**"
+      - "Cargo.toml"
+      - "Cargo.lock"
+      - "crates/*/Cargo.toml"
+      - "crates/qrec-gui/build.rs"
+      - "crates/qrec-core/src/platform.rs"
+      - "crates/qrec-shell/src/doctor.rs"
+      - "crates/qrec-shell/src/gst_plugins.rs"
+      - "crates/qrec-shell/tests/plans_ffmpeg.rs"
+      - "crates/qrec-core/src/export_plan.rs"
+      - "crates/qrec-core/src/frame_plan.rs"
+      - ".github/workflows/distros.yml"
+  schedule:
+    - cron: "17 5 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: distros-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    name: ${{ matrix.image }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 150
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - image: archlinux:latest
+            name: archlinux-latest
+          - image: ubuntu:26.04
+            name: ubuntu-26.04
+          - image: debian:testing
+            name: debian-testing
+    env:
+      JOBS: 4
+      QREC_DISTROS_DIR: ${{ github.workspace }}/tmp/distros
+    steps:
+      - uses: actions/checkout@v4
+
+      # Cargo's downloads only (the registry's index and the crates, about
+      # 40 MB): the repository's 10 GB of caches also hold the AppImage's
+      # builder image (3 GB) and its cargo cache, and a fresh build against
+      # today's packages is what this checks. One job saves it for all.
+      - name: Restore cargo's downloads
+        id: cargo
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            tmp/distros/cargo-home/registry/index
+            tmp/distros/cargo-home/registry/cache
+          key: distros-cargo-${{ hashFiles('Cargo.lock') }}
+          restore-keys: distros-cargo-
+
+      - name: Build and check Qrec in ${{ matrix.image }}
+        run: packaging/distros/check.sh "$IMAGE"
+        env:
+          IMAGE: ${{ matrix.image }}
+
+      - name: Save cargo's downloads
+        if: matrix.name == 'ubuntu-26.04' && steps.cargo.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            tmp/distros/cargo-home/registry/index
+            tmp/distros/cargo-home/registry/cache
+          key: ${{ steps.cargo.outputs.cache-primary-key }}
+
+      - name: Summary
+        if: always()
+        env:
+          SUMMARY: tmp/distros/${{ matrix.name }}/out/summary.txt
+        run: |
+          if [ -f "$SUMMARY" ]; then
+            { echo '```'; cat "$SUMMARY"; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+          fi
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: qrec-distros-${{ matrix.name }}
+          path: tmp/distros/${{ matrix.name }}/out/
+          if-no-files-found: ignore

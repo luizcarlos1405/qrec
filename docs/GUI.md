@@ -3881,9 +3881,10 @@ every icon the pen's, the 128 px icon's onion gold, the licenses; the
 fonts in `data/fonts/` against fonts.rs's `FILES` and `SHA256SUMS`, and
 installed byte for byte under a prefix with glob characters; the license
 folder name; the license metadata; README's from-source commands, each a
-list of `packaging/distros/` as it is) and `gui_smoke`'s packaged case
-(G§8.5: the seven sizes, the fonts and their OFL texts equal to
-`data/fonts/`'s, the licenses).
+list of `packaging/distros/` as it is; the doctor's install hints for
+Debian, Ubuntu and Arch, packages of their run lists) and `gui_smoke`'s
+packaged case (G§8.5: the seven sizes, the fonts and their OFL texts
+equal to `data/fonts/`'s, the licenses).
 
 ---
 
@@ -6358,8 +6359,9 @@ spike's `run-nested.sh`, copied to `gui_support/scripts/`):
     every window draws with: the suites' windows take the folder itself,
     not the dev shell's copy of it, G§6.3) runs `gui_text` and
     `gui_themes`; a change under `data/` or `packaging/`, or to
-    `README.md` (its from-source package lists), `flake.nix`, `Cargo.toml`
-    or `LICENSE` (the license metadata and texts), runs `qrec-gui`'s
+    `README.md` (its from-source package lists), `flake.nix`, `Cargo.toml`,
+    `LICENSE` (the license metadata and texts) or qrec-core's
+    `platform.rs` (the doctor's install hints) runs `qrec-gui`'s
     `package_data` tests, and one to `flake.nix` or
     `packaging/appimage/build.sh` also `qrec-shell`'s
     `the_packages_leave_out_the_denied_plugins` (their lists of the denied

@@ -11,7 +11,8 @@
 //! the entry and `appstreamcli validate` on the AppStream metainfo
 //! (`flake.nix`); `install.sh` installs both, and the license texts.
 //! README's "From source on Arch, Debian testing or Ubuntu 26.04" installs
-//! the package lists in `packaging/distros/`, each as it is there.
+//! the package lists in `packaging/distros/`, each as it is there, and what
+//! the doctor tells those distributions to install is in their run lists.
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -19,6 +20,9 @@ use std::process::Command;
 use std::time::Duration;
 
 use qrec_core::hash::sha256_hex;
+use qrec_core::platform::{
+    Desktop, DistroFamily, HostPlatform, Need, Sandbox, SessionType, install_hint,
+};
 use qrec_gui::app::APP_ID;
 use qrec_gui::theme::fonts::FILES;
 use qrec_shell::testkit::{ToolOutput, run_tool};
@@ -542,5 +546,43 @@ fn readme_installs_each_package_list_as_it_is() {
             "README.md doesn't install packaging/distros/{list} as it is; it needs \
              this line (wrapped with \\ if you like):\n{command}"
         );
+    }
+}
+
+/// What `qrec doctor` tells Debian, Ubuntu and Arch to install is in the
+/// run list README installs there: every package `install_hint` names for
+/// any need, outside a Nix shell and an AppImage, is one of that list's.
+/// packaging/distros/check.sh checks in those distributions' containers
+/// that each exists and ships what its need is about (cli.rs's
+/// `the_doctors_hints_name_packages_this_distribution_has`).
+#[test]
+fn the_doctors_hints_name_packages_of_the_run_lists() {
+    let dir = repo().join("packaging/distros");
+    for (family, list) in [
+        (DistroFamily::Debian, "apt-run.txt"),
+        (DistroFamily::Ubuntu, "apt-run.txt"),
+        (DistroFamily::Arch, "arch-run.txt"),
+    ] {
+        let run = list_packages(&dir.join(list));
+        let platform = HostPlatform {
+            session: SessionType::Wayland,
+            desktop: Desktop::Unknown,
+            distro: family,
+            sandbox: Sandbox::None,
+            nix_shell: false,
+            app_image: None,
+        };
+        let mut named = 0;
+        for need in Need::ALL {
+            for package in install_hint(need, &platform).packages {
+                named += 1;
+                assert!(
+                    run.contains(&package),
+                    "the doctor's hint for {need:?} on {family:?} names {package}, which \
+                     packaging/distros/{list} doesn't install"
+                );
+            }
+        }
+        assert!(named > 0, "the doctor names no {family:?} package");
     }
 }

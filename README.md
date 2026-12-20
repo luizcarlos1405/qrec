@@ -417,6 +417,7 @@ cargo nextest run --workspace                        # the same but the doc-test
 cargo clippy --workspace --all-targets -- -D warnings
 cargo check -p qrec-core                             # the pure core on its own
 QREC_CAPTURE_BACKEND=fake qrec record start          # record test patterns, no devices
+packaging/distros/check.sh ubuntu:26.04              # the source build, tested in docker (packaging/distros/)
 ```
 
 The window's tests are ignored by default: each `crates/qrec/tests/gui_*.rs`

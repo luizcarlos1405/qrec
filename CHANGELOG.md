@@ -15,10 +15,22 @@
 - README explains how to build Qrec from source on Arch, Debian testing
   and Ubuntu 26.04 and install it under `/usr/local` or `~/.local`: the
   packages that build it and those it runs with (kept as lists in
-  `packaging/distros/`), then `cargo build` and `data/install.sh`.
+  `packaging/distros/`), then `cargo build` and `data/install.sh`. CI
+  builds Qrec this way on all three every week and runs its tests and
+  `qrec doctor` there, the doctor also with only the packages Qrec runs
+  with installed.
 
 ### Changed
 
+- On Debian and Ubuntu, `qrec doctor` now gives the `sudo apt install`
+  line for more of what it finds missing: GES (libges-1.0-0), GStreamer's
+  base, good and bad plugins, x264enc (gstreamer1.0-plugins-ugly),
+  openh264enc and the VA plugin (gstreamer1.0-plugins-bad), the H.264
+  decoder (gstreamer1.0-libav) and pactl (pulseaudio-utils). On Arch it
+  names libpulse for pactl, and gst-plugins-base-libs and
+  gst-plugins-bad-libs, which hold the plugins Qrec uses, in place of
+  gst-plugins-base and gst-plugins-bad. CI checks every week that these
+  packages exist on Arch, Debian testing and Ubuntu 26.04.
 - Qrec is now under the GNU General Public License, version 3 or later
   (GPL-3.0-or-later), instead of the MIT license. Releases up to 0.2.1
   stay under the MIT license.

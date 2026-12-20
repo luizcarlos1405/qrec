@@ -145,11 +145,13 @@ expression: "serde_json::json!({\n    \"exitCode\": report.exit_code(), \"text\"
       {
         "detail": "no software H.264 decoder: the editor can't play the takes",
         "fix": {
-          "command": null,
-          "note": "install GStreamer's libav plugin, avdec_h264 (upstream gst-libav) with apt",
-          "packages": []
+          "command": "sudo apt install gstreamer1.0-libav",
+          "note": null,
+          "packages": [
+            "gstreamer1.0-libav"
+          ]
         },
-        "hint": "install GStreamer's libav plugin, avdec_h264 (upstream gst-libav) with apt",
+        "hint": "sudo apt install gstreamer1.0-libav",
         "id": "gst.h264dec",
         "neededFor": [
           "app"
@@ -416,7 +418,7 @@ expression: "serde_json::json!({\n    \"exitCode\": report.exit_code(), \"text\"
     "  ok        gst.flacdec            flacdec (the takes' FLAC audio)",
     "  ok        gst.gtk4paintablesink  gtk4paintablesink (the GUI preview)",
     "  MISSING   gst.h264dec            no software H.264 decoder: the editor can't play the takes",
-    "                                   → install GStreamer's libav plugin, avdec_h264 (upstream gst-libav) with apt",
+    "                                   → sudo apt install gstreamer1.0-libav",
     "  ok        gst.vah264enc          vah264enc records on /dev/dri/renderD128",
     "  ok        ges                    GStreamer Editing Services",
     "  ok        ffmpeg                 ffmpeg version 8.1.2 (/nix/bin/ffmpeg)",

@@ -3,7 +3,7 @@
 # the crates changed since main (nextest, then their doc-tests; a change to
 # a file outside the crates that a package test reads runs that test:
 # qrec-gui's package_data for data/, packaging/, README.md, flake.nix,
-# Cargo.toml and LICENSE, and qrec-shell's
+# Cargo.toml, LICENSE and qrec-core's platform.rs, and qrec-shell's
 # the_packages_leave_out_the_denied_plugins for flake.nix and
 # packaging/appimage/build.sh), and nested GUI suites on pixman, many cases
 # at once (each timing-sensitive case alone).
@@ -92,10 +92,11 @@ mapfile -t changed < <({
 
 # The crates changed, and the nextest filter of their tests (the CLI's
 # integration tests are the qrec package's `cli`; data/install.sh, the
-# fonts, the packages' files, README's package lists and the license
-# metadata, flake.nix's and Cargo.toml's, are qrec-gui's `package_data`;
-# flake.nix's and the AppImage build's lists of the plugins Qrec denies,
-# qrec-shell's drift test).
+# fonts, the packages' files, README's package lists, the license
+# metadata, flake.nix's and Cargo.toml's, and the doctor's install hints
+# (qrec-core's platform.rs: they name packages of the run lists) are
+# qrec-gui's `package_data`; flake.nix's and the AppImage build's lists
+# of the plugins Qrec denies, qrec-shell's drift test).
 packages=()
 filters=()
 package_data=0
@@ -105,9 +106,17 @@ add_package() {
   for p in "${packages[@]}"; do [ "$p" = "$1" ] && return; done
   packages+=("$1")
 }
+add_package_data() {
+  if [ $package_data = 0 ]; then
+    package_data=1
+    add_package qrec-gui
+    filters+=("(package(qrec-gui) & binary(package_data))")
+  fi
+}
 for f in "${changed[@]}"; do
   case "$f" in
     crates/*/*)
+      [ "$f" != crates/qrec-core/src/platform.rs ] || add_package_data
       crate=${f#crates/}
       crate=${crate%%/*}
       case " ${filters[*]} " in *" package($crate) "*) continue ;; esac
@@ -119,11 +128,7 @@ for f in "${changed[@]}"; do
       fi
       ;;
     data/* | packaging/* | README.md | flake.nix | Cargo.toml | LICENSE)
-      if [ $package_data = 0 ]; then
-        package_data=1
-        add_package qrec-gui
-        filters+=("(package(qrec-gui) & binary(package_data))")
-      fi
+      add_package_data
       case "$f" in
         flake.nix | packaging/appimage/build.sh)
           if [ $denied_plugins = 0 ]; then

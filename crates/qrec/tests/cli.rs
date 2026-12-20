@@ -16,7 +16,9 @@ use std::time::{Duration, Instant, SystemTime};
 
 use qrec_core::error::NOT_MY_SWAMP;
 use qrec_core::keymap::{NIRI_SNIPPET, global_snippet};
-use qrec_core::platform::{Desktop, QREC};
+use qrec_core::platform::{
+    Desktop, DistroFamily, HostPlatform, Need, QREC, Sandbox, SessionType, install_hint,
+};
 use qrec_shell::caps;
 use qrec_shell::gst_plugins;
 use qrec_shell::testkit::{
@@ -2295,6 +2297,195 @@ fn doctor_without_a_display_or_a_portal_turns_screens_off() {
             .is_some_and(|note| note.contains("ScreenCast backend")),
         "{portal}"
     );
+}
+
+/// The packages the doctor's hints name on this distribution are real
+/// (issue #9): every one `install_hint` gives its family (os-release) for
+/// any need, outside a Nix shell and an AppImage, is in its repositories,
+/// as its package manager says, and ships what its need is about
+/// ([`need_files`]), itself or through a package it depends on (Ubuntu's
+/// gstreamer1.0-plugins-bad: gstreamer1.0-plugins-extra holds the VA
+/// plugin). It asks the package manager about the installed run list, so
+/// only packaging/distros/check.sh runs it, in its Arch, Debian testing and
+/// Ubuntu 26.04 containers; qrec-gui's package_data checks everywhere that
+/// the run lists name each of them.
+#[test]
+#[ignore = "asks the distribution's package manager: packaging/distros/check.sh runs it"]
+fn the_doctors_hints_name_packages_this_distribution_has() {
+    let os_release = fs::read_to_string("/etc/os-release")
+        .or_else(|_| fs::read_to_string("/usr/lib/os-release"))
+        .expect("os-release");
+    let family = DistroFamily::from_os_release(&os_release);
+    let packages = Packages::of(family);
+    let platform = HostPlatform {
+        session: SessionType::Wayland,
+        desktop: Desktop::Unknown,
+        distro: family,
+        sandbox: Sandbox::None,
+        nix_shell: false,
+        app_image: None,
+    };
+    let mut named = 0;
+    let mut wrong = Vec::new();
+    for need in Need::ALL {
+        for package in install_hint(need, &platform).packages {
+            named += 1;
+            if !packages.has(&package) {
+                wrong.push(format!("{need:?}: the repositories have no {package}"));
+                continue;
+            }
+            for file in need_files(need) {
+                match packages.shipping(&package, file) {
+                    Ok(found) => println!("{need:?}: {package} ships {found}"),
+                    Err(e) => wrong.push(format!("{need:?}: {package} {e}")),
+                }
+            }
+        }
+    }
+    assert!(named > 0, "the doctor names no {family:?} package");
+    assert!(wrong.is_empty(), "on {family:?}:\n{}", wrong.join("\n"));
+}
+
+/// What a need's package ships, as the ends of its files' paths: the
+/// plugins of the elements the doctor looks for with that need, GES's
+/// library and plugin, the programs. Needs that name no package (the sound
+/// server, the PipeWire daemon, the portal, RandR) have none, and neither
+/// do the VA-API drivers, whose file depends on the GPU.
+fn need_files(need: Need) -> &'static [&'static str] {
+    match need {
+        Need::Gstreamer => &["/libgstreamer-1.0.so.0"],
+        Need::Ges => &["/libges-1.0.so.0", "/gstreamer-1.0/libgstnle.so"],
+        Need::GstPluginsBase => &[
+            "/gstreamer-1.0/libgstcompositor.so",
+            "/gstreamer-1.0/libgstvideorate.so",
+            "/gstreamer-1.0/libgstvideotestsrc.so",
+            "/gstreamer-1.0/libgstaudiotestsrc.so",
+        ],
+        Need::GstPluginsGood => &[
+            "/gstreamer-1.0/libgstvideo4linux2.so",
+            "/gstreamer-1.0/libgstpulseaudio.so",
+            "/gstreamer-1.0/libgstximagesrc.so",
+            "/gstreamer-1.0/libgstmatroska.so",
+            "/gstreamer-1.0/libgstflac.so",
+        ],
+        Need::GstPluginsBad => &["/gstreamer-1.0/libgstvideoparsersbad.so"],
+        Need::GstX264 => &["/gstreamer-1.0/libgstx264.so"],
+        Need::GstOpenH264 => &["/gstreamer-1.0/libgstopenh264.so"],
+        Need::GstH264Decoder => &["/gstreamer-1.0/libgstlibav.so"],
+        Need::GstGtk4 => &["/gstreamer-1.0/libgstgtk4.so"],
+        Need::GstPipewire => &["/gstreamer-1.0/libgstpipewire.so"],
+        Need::GstVa => &["/gstreamer-1.0/libgstva.so"],
+        Need::Ffmpeg | Need::FullFfmpeg => &["/bin/ffmpeg", "/bin/ffprobe"],
+        Need::Pactl => &["/bin/pactl"],
+        Need::SoundServer
+        | Need::PipeWire
+        | Need::ScreenCastPortal
+        | Need::RandR
+        | Need::VaDriver(_) => &[],
+    }
+}
+
+/// The package manager of the distribution the hints test runs on.
+#[derive(Clone, Copy)]
+enum Packages {
+    Apt,
+    Pacman,
+}
+
+impl Packages {
+    fn of(family: DistroFamily) -> Packages {
+        match family {
+            DistroFamily::Debian | DistroFamily::Ubuntu => Packages::Apt,
+            DistroFamily::Arch => Packages::Pacman,
+            other => panic!(
+                "no package manager to ask on {other:?}: packaging/distros/check.sh runs this \
+                 test in Arch, Debian and Ubuntu containers"
+            ),
+        }
+    }
+
+    /// `program args`' output, in English, when it exits 0 (60 s at most).
+    fn ask(program: &str, args: &[&str]) -> Option<String> {
+        let mut command = std::process::Command::new(program);
+        command.args(args).env("LC_ALL", "C");
+        let out = run_tool(&mut command, Duration::from_secs(60));
+        out.status
+            .success()
+            .then(|| String::from_utf8_lossy(&out.stdout).into_owned())
+    }
+
+    /// Whether the repositories have `package`: apt has a candidate for it
+    /// (a virtual package's is "(none)"), pacman's `-Si` knows it (not a
+    /// name another package only provides).
+    fn has(self, package: &str) -> bool {
+        match self {
+            Packages::Apt => Self::ask("apt-cache", &["policy", package]).is_some_and(|text| {
+                text.lines().any(|line| {
+                    line.trim_start()
+                        .strip_prefix("Candidate:")
+                        .is_some_and(|candidate| candidate.trim() != "(none)")
+                })
+            }),
+            Packages::Pacman => Self::ask("pacman", &["-Si", package]).is_some(),
+        }
+    }
+
+    /// The paths of the files `package` installed; `None` when it isn't
+    /// installed.
+    fn files(self, package: &str) -> Option<Vec<String>> {
+        let text = match self {
+            Packages::Apt => Self::ask("dpkg-query", &["-L", package])?,
+            Packages::Pacman => Self::ask("pacman", &["-Qlq", package])?,
+        };
+        Some(text.lines().map(str::to_owned).collect())
+    }
+
+    /// The packages installed `package` depends on itself, alternatives
+    /// included, without versions or architectures.
+    fn depends(self, package: &str) -> Vec<String> {
+        let name = |dep: &str| {
+            dep.trim()
+                .split(|c: char| c.is_whitespace() || "(:<>=".contains(c))
+                .next()
+                .filter(|name| !name.is_empty() && *name != "None")
+                .map(str::to_owned)
+        };
+        match self {
+            Packages::Apt => Self::ask(
+                "dpkg-query",
+                &["-W", "-f", "${Pre-Depends}, ${Depends}", package],
+            )
+            .unwrap_or_default()
+            .split([',', '|'])
+            .filter_map(name)
+            .collect(),
+            Packages::Pacman => Self::ask("pacman", &["-Qi", package])
+                .unwrap_or_default()
+                .lines()
+                .filter_map(|line| line.strip_prefix("Depends On")?.split_once(':'))
+                .flat_map(|(_, deps)| deps.split_whitespace().filter_map(name))
+                .collect(),
+        }
+    }
+
+    /// The installed file of `package` whose path ends with `file`, or the
+    /// one of a package it depends on (which says so).
+    fn shipping(self, package: &str, file: &str) -> Result<String, String> {
+        let find = |paths: Vec<String>| paths.into_iter().find(|path| path.ends_with(file));
+        let Some(own) = self.files(package) else {
+            return Err("isn't installed: check.sh installs the run list".to_owned());
+        };
+        if let Some(path) = find(own) {
+            return Ok(path);
+        }
+        self.depends(package)
+            .iter()
+            .find_map(|dep| {
+                let path = find(self.files(dep)?)?;
+                Some(format!("{path} (from {dep}, which it needs)"))
+            })
+            .ok_or_else(|| format!("ships no …{file}, and no package it needs does"))
+    }
 }
 
 #[test]
