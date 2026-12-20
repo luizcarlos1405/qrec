@@ -107,6 +107,9 @@ Qrec is now under the GPL.
   gst-plugins-bad-libs, which hold the plugins Qrec uses, in place of
   gst-plugins-base and gst-plugins-bad. CI checks every week that these
   packages exist on Arch, Debian testing and Ubuntu 26.04.
+- The AppImage now brings Arch Linux's packages of 2026-12-16 instead of
+  those of 2026-11-09, among them GTK 4.24.2, GStreamer 1.28.10, ffmpeg
+  9.1 and Mesa 26.3.2.
 
 ### Fixed
 

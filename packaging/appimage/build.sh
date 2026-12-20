@@ -19,10 +19,11 @@ set -eu
 
 # --- Pins: each changes what the AppImage holds (the README lists them) ------
 
-# archlinux:latest of 2026-11-09.
-ARCH_IMAGE=docker.io/library/archlinux@sha256:d4594bb2300cba11f41c2f27923eb56f63d9988909c402f9c95517d1e362c899
-# The Arch Linux Archive day every Arch package comes from.
-ARCH_SNAPSHOT=${ARCH_SNAPSHOT:-2026/11/09}
+# archlinux:latest of 2026-12-14 (base-20261213.0.638843).
+ARCH_IMAGE=docker.io/library/archlinux@sha256:41533ff3bb032b592d715e3b9cb77853bb2135778af096eb618cec6e80eac08c
+# The Arch Linux Archive day every Arch package comes from. Its Mesa must be
+# the version of pkgforge-dev's debloated one (prepare_builder checks).
+ARCH_SNAPSHOT=${ARCH_SNAPSHOT:-2026/12/16}
 # pkgforge-dev/Anylinux-AppImages at 2026-11-09: quick-sharun.sh, which pins
 # sharun 3.8.3 and cross-libc-dlopen 0.2.10 by sha256. Its appimagetool isn't
 # used: it makes DwarFS images only (below).

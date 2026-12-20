@@ -20,7 +20,7 @@ packaging/appimage/build.sh --builder    # only (re)make the builder image
 ```
 
 The host needs `docker`, nothing else (no Nix shell). The first run makes the
-builder image, `qrec-appimage-builder:2026-11-09-r2` (about 3.2 GB): Arch
+builder image, `qrec-appimage-builder:2026-12-16-r2` (about 3.2 GB): Arch
 Linux with the packages of one day of the Arch Linux Archive and pkgforge-dev's
 debloated Mesa and glycin-ng. Then each build:
 
@@ -59,8 +59,13 @@ uruntime). With the builder image and the Cargo cache in place, a build takes
 about 3 minutes; making the builder image downloads about 460 MB from the
 archive (2 GB installed), and a cold `cargo build` adds about 4 minutes.
 `ARCH_SNAPSHOT=YYYY/MM/DD` picks another archive day (and makes a new builder
-image). A change to the builder itself (`PACKAGES`, `DEBLOATED`,
-`prepare_builder`) bumps `BUILDER_REVISION`, the tag's `r2`. CI
+image). pkgforge-dev rebuilds its debloated Mesa when Arch's moves on, so a
+new builder image stops with "the debloated Mesa is …, the snapshot's is …"
+once theirs is newer than the archive day's: then the archive day moves to
+one whose Mesa is theirs, and the base image to a `latest` from before it
+(0.3.0's build moved them from 2026-11-09 to 2026-12-16). A change to the
+builder itself (`PACKAGES`, `DEBLOATED`, `prepare_builder`) bumps
+`BUILDER_REVISION`, the tag's `r2`. CI
 (`.github/workflows/packages.yml`) keys its cached builder image on those
 definitions in `build.sh`, so editing the rest of the script reuses it.
 
@@ -139,15 +144,15 @@ has descendants.
 
 | What | Version | From |
 | --- | --- | --- |
-| Base image | `archlinux:latest` of 2026-11-09, `sha256:d4594bb2…c899` | Docker Hub |
-| Arch packages | the Arch Linux Archive of 2026-11-09 | `https://archive.archlinux.org/repos/2026/11/09/` |
+| Base image | `archlinux:latest` of 2026-12-14, `sha256:41533ff3…c08c` | Docker Hub |
+| Arch packages | the Arch Linux Archive of 2026-12-16 | `https://archive.archlinux.org/repos/2026/12/16/` |
 | quick-sharun | `pkgforge-dev/Anylinux-AppImages` at `3bc6529` (2026-11-09), sha256 checked | `https://raw.githubusercontent.com/pkgforge-dev/Anylinux-AppImages/3bc6529073bf952de8db7b62c86380dbcdb38b64/useful-tools/quick-sharun.sh` |
 | sharun, `anylinux.so` | Anylinux-sharun 3.8.3, sha256 pinned by quick-sharun | `https://github.com/pkgforge-dev/Anylinux-sharun/releases/download/3.8.3/sharun+helper-libs-x86_64.tar` |
 | uruntime | 0.8.1, the squashfs runtimes, sha256 checked: the lite one starts the AppImage, the full one's `mksquashfs` makes its image | `https://github.com/VHSgunzo/uruntime/releases/download/v0.8.1/uruntime-appimage-squashfs{,-lite}-x86_64` |
 | cross-libc-dlopen | 0.2.10, sha256 pinned by quick-sharun | `https://github.com/pkgforge-dev/cross-libc-dlopen/releases/download/v0.2.10/cross-libc-dlopen-x86_64.tar` |
-| Mesa, its Vulkan drivers, glycin-ng | pkgforge-dev's debloated builds (below): Mesa 26.2.6-1 built 2026-11-08 (`mesa-mini` sha256 `8eb0b90d…`), glycin-ng 0.5.3-1 built 2026-11-06 (`aaa865d9…`) | `https://github.com/pkgforge-dev/archlinux-pkgs-debloated/releases/download/continuous/{mesa,vulkan-intel,vulkan-radeon,vulkan-virtio,glycin}-mini-x86_64.pkg.tar.zst` |
+| Mesa, its Vulkan drivers, glycin-ng | pkgforge-dev's debloated builds (below): Mesa 26.3.2-1 built 2026-12-16 (`mesa-mini` sha256 `95b4f764…`), glycin-ng 0.6.0-1 built 2026-12-03 (`cc5c0e67…`) | `https://github.com/pkgforge-dev/archlinux-pkgs-debloated/releases/download/continuous/{mesa,vulkan-intel,vulkan-radeon,vulkan-virtio,glycin}-mini-x86_64.pkg.tar.zst` |
 | The GUI's fonts | Fraunces 1.000, Atkinson Hyperlegible Next 2.001, JetBrains Mono 2.304 | `data/fonts/` in the checkout, with their sha256s (`SHA256SUMS`); `THIRD-PARTY.md` gives each upstream archive |
-| Rust | Arch's 1.99.1, with `Cargo.lock` (`--locked`) | the archive day |
+| Rust | Arch's 1.100.1, with `Cargo.lock` (`--locked`) | the archive day |
 
 The one input that can't be pinned is pkgforge-dev's debloated packages:
 they are published only as a rolling `continuous` release whose files get
@@ -165,15 +170,15 @@ From the archive day unless said otherwise:
 | --- | --- | --- |
 | Qrec | the checkout's `qrec`, release profile | `shared/bin/qrec` |
 | glibc, its loader | 2.44 | `ld-linux-x86-64.so.2` loads every bundled binary |
-| GTK 4, libadwaita | 4.24.1, 1.10.0 | with the GSettings schemas (and dconf's GIO module), the Adwaita 51 icon theme and cursors, hicolor, XKB data (xkeyboard-config 2.49), X11 locale and compose data, MIME data |
-| Image loading | gdk-pixbuf 2.44.8 with glycin-ng 0.5.3 (debloated), librsvg 2.63.4 | gdk-pixbuf 2.44 has no loader modules: glycin-ng decodes the formats, SVG through resvg, in-process, sandboxed with Landlock instead of GNOME glycin's bwrap (no user namespaces) |
-| GStreamer | 1.28.8 | core, `gst-plugin-scanner`, base, good, bad (without nvcodec, qsv, msdk, hip, vulkan), ugly, libav, VA (`gst-plugin-va`), `pipewiresrc` (PipeWire 1.6.10), GES, gst-plugins-rs' `gtk4paintablesink` (0.15.4) |
-| ffmpeg, ffprobe | 9.0.2 | Arch's build: libx264, libvpx, libopus, libsvtav1 (4.2.0), the native AAC encoder, VA-API; no libopenh264 (below) |
+| GTK 4, libadwaita | 4.24.2, 1.10.0 | with the GSettings schemas (and dconf's GIO module), the Adwaita 51 icon theme and cursors, hicolor, XKB data (xkeyboard-config 2.49), X11 locale and compose data, MIME data |
+| Image loading | gdk-pixbuf 2.44.8 with glycin-ng 0.6.0 (debloated), librsvg 2.63.5 | gdk-pixbuf 2.44 has no loader modules: glycin-ng decodes the formats, SVG through resvg, in-process, sandboxed with Landlock instead of GNOME glycin's bwrap (no user namespaces) |
+| GStreamer | 1.28.10 | core, `gst-plugin-scanner`, base, good, bad (without nvcodec, qsv, msdk, hip, vulkan), ugly, libav, VA (`gst-plugin-va`), `pipewiresrc` (PipeWire 1.6.12), GES, gst-plugins-rs' `gtk4paintablesink` (0.15.4) |
+| ffmpeg, ffprobe | 9.1 | Arch's build: libx264, libvpx, libopus, libsvtav1 (4.3.0), the native AAC encoder, VA-API; no libopenh264 (below) |
 | pactl | PulseAudio 17.0 | talks to the host's PulseAudio or pipewire-pulse |
 | wl-copy | wl-clipboard 2.3.0 | serves a copied image after Qrec quits |
-| Mesa | 26.2.6, debloated: no LLVM | EGL/GL (iris, crocus, radeonsi, r600, nouveau, virgl, zink, softpipe), GBM, Vulkan (anv, hasvk, radv, venus), VA-API (`radeonsi`, `r600`, `nouveau`, `virtio_gpu`) |
+| Mesa | 26.3.2, debloated: no LLVM | EGL/GL (iris, crocus, radeonsi, r600, nouveau, virgl, zink, softpipe), GBM, Vulkan (anv, hasvk, radv, venus), VA-API (`radeonsi`, `r600`, `nouveau`, `virtio_gpu`) |
 | VA-API | libva 2.24.1, intel-media-driver 26.3.5 (`iHD`, with its non-free kernels, which encode), libva-intel-driver 2.4.5 (`i965`) | in `lib/dri` |
-| libglvnd | 1.7.0 | EGL/GL dispatch |
+| libglvnd | 1.7.1 | EGL/GL dispatch |
 | Fonts | Fraunces, Atkinson Hyperlegible Next, JetBrains Mono (`data/fonts/`) | `share/qrec/fonts`, where the GUI looks (`<exe>/../share/qrec/fonts`), with their OFL texts in `share/licenses/qrec-fonts` |
 | Licenses | Qrec's (`LICENSE`, GPL-3.0-or-later) and Lucide's (`LICENSE-lucide.txt`, ISC and MIT), as `data/install.sh` installs them | `share/licenses/qrec`; the fonts' OFL texts are in `share/licenses/qrec-fonts` (THIRD-PARTY.md) |
 | Desktop entry, icon | `com.rsensato.qrec.desktop`, its 256 px icon and `.DirIcon` at the root | the hicolor icons in `share/icons` |
