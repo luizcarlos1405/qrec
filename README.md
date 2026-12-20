@@ -151,7 +151,7 @@ made and tested is in `packaging/README.md`.
 
 ### The AppImage
 
-Download `Qrec-0.2.1-x86_64.AppImage` from the
+Download `Qrec-0.3.0-x86_64.AppImage` from the
 [latest release](https://github.com/luizcarlos1405/qrec/releases/latest).
 It's one file for x86_64 Linux, whatever the distribution's GTK (Ubuntu
 24.04, Debian 13, Fedora and Arch were tried). It bundles GTK, GStreamer,
@@ -160,9 +160,9 @@ session (the display, the desktop portal, PipeWire or PulseAudio) and the
 GPU's kernel driver.
 
 ```sh
-chmod +x Qrec-0.2.1-x86_64.AppImage
-./Qrec-0.2.1-x86_64.AppImage              # the window
-./Qrec-0.2.1-x86_64.AppImage doctor       # any qrec command: the AppImage is qrec
+chmod +x Qrec-0.3.0-x86_64.AppImage
+./Qrec-0.3.0-x86_64.AppImage              # the window
+./Qrec-0.3.0-x86_64.AppImage doctor       # any qrec command: the AppImage is qrec
 ```
 
 It needs neither FUSE nor root: without FUSE it extracts itself to `/tmp`
@@ -180,12 +180,12 @@ first time; the flake below is NixOS's own way.
 ### The .deb, on Ubuntu and Debian
 
 On Ubuntu 26.04 and newer and Debian testing, download
-`qrec_0.2.1-1_amd64.deb` from the
+`qrec_0.3.0-1_amd64.deb` from the
 [latest release](https://github.com/luizcarlos1405/qrec/releases/latest)
 and install it with apt, which installs what it depends on:
 
 ```sh
-sudo apt install ./qrec_0.2.1-1_amd64.deb
+sudo apt install ./qrec_0.3.0-1_amd64.deb
 ```
 
 It is Qrec built against the distribution's GTK, libadwaita, GStreamer and
@@ -240,9 +240,9 @@ nix run github:luizcarlos1405/qrec                # try it
 nix profile install github:luizcarlos1405/qrec    # install it, with its desktop entry and icons
 ```
 
-That's `main` as it is now; `github:luizcarlos1405/qrec/v0.2.1` is a
+That's `main` as it is now; `github:luizcarlos1405/qrec/v0.3.0` is a
 release. In a NixOS configuration that is a flake, add the input
-`qrec.url = "github:luizcarlos1405/qrec/v0.2.1";` and put
+`qrec.url = "github:luizcarlos1405/qrec/v0.3.0";` and put
 `inputs.qrec.packages.${pkgs.stdenv.hostPlatform.system}.default` in
 `environment.systemPackages`.
 
@@ -333,7 +333,7 @@ qrec doctor                          # checks every dependency, names what is mi
 
 - Rust from rustup works too: on Arch, leave `rust` out; on Debian and
   Ubuntu, put `build-essential` (the C linker) in place of `cargo rustc`.
-- A release's source tarball, `qrec-0.2.1-vendored.tar.xz` next to the
+- A release's source tarball, `qrec-0.3.0-vendored.tar.xz` next to the
   AppImage, holds every crate Qrec builds with: in its folder,
   `cargo build --frozen --release` downloads nothing, and the rest is as
   above (`packaging/README.md`). The .deb and the AUR's `qrec` build from

@@ -8,7 +8,7 @@
 # the AUR's pkgrel.
 
 pkgname=qrec
-pkgver=0.2.1
+pkgver=0.3.0
 pkgrel=1
 pkgdesc='Quick screen and camera recorder with a built-in editor'
 arch=('x86_64')

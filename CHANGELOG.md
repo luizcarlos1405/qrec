@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.3.0 (2026-12-20)
 
 Qrec on more Linux systems (issue #9): a .deb for Ubuntu 26.04 and Debian
 testing and packages in the AUR, both built with the distribution's own
